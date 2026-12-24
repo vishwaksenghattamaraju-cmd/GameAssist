@@ -249,9 +249,32 @@ class CompatibilityCheckRequest(BaseModel):
     query: str = Field(default="", max_length=120)
 
 
+class BrowserHints(BaseModel):
+    logicalThreads: Optional[int] = Field(default=None, ge=1, le=512)
+    approxRamGB: Optional[float] = Field(default=None, gt=0, le=2048)
+    platform: Optional[str] = Field(default=None, max_length=80)
+    gpuRendererHint: Optional[str] = Field(default=None, max_length=160)
+
+
+class LiveTelemetryInput(BaseModel):
+    cpuUtilPercent: Optional[float] = Field(default=None, ge=0, le=100)
+    gpuUtilPercent: Optional[float] = Field(default=None, ge=0, le=100)
+    ramUsedGB: Optional[float] = Field(default=None, ge=0, le=2048)
+    ramTotalGB: Optional[float] = Field(default=None, gt=0, le=2048)
+    ramPercent: Optional[float] = Field(default=None, ge=0, le=100)
+    vramUsedMB: Optional[float] = Field(default=None, ge=0, le=131072)
+    vramTotalMB: Optional[float] = Field(default=None, gt=0, le=131072)
+    cpuTempC: Optional[float] = Field(default=None, ge=-20, le=150)
+    gpuTempC: Optional[float] = Field(default=None, ge=-20, le=150)
+    cpuClockMHz: Optional[float] = Field(default=None, gt=0, le=15000)
+    gpuClockMHz: Optional[float] = Field(default=None, gt=0, le=15000)
+
+
 class AssistantChatRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=2000)
     hardware: Optional[UserHardwareSpec] = None
+    browserHints: Optional[BrowserHints] = None
+    telemetry: Optional[LiveTelemetryInput] = None
 
 
 # ---------------------------------------------------------------------------
@@ -420,6 +443,85 @@ def compatibility_check(body: CompatibilityCheckRequest):
     return {"source": "user-provided", "hardwareSummary": hw, "count": len(results), "results": results}
 
 
+def _merge_telemetry(base_metrics: Dict[str, Any], tel: Optional[LiveTelemetryInput]) -> Dict[str, Any]:
+    if not tel:
+        return base_metrics
+    if tel.cpuUtilPercent is not None:
+        base_metrics["cpu"]["utilization"] = {"value": round(tel.cpuUtilPercent, 1), "available": True, "source": "client-telemetry", "reason": None}
+    if tel.cpuClockMHz is not None:
+        base_metrics["cpu"]["clockMHz"] = {"value": round(tel.cpuClockMHz, 0), "available": True, "source": "client-telemetry", "reason": None}
+    if tel.cpuTempC is not None:
+        base_metrics["cpu"]["temperature"] = {"value": round(tel.cpuTempC, 1), "available": True, "source": "client-telemetry", "reason": None}
+    if tel.gpuUtilPercent is not None:
+        base_metrics["gpu"]["utilization"] = {"value": round(tel.gpuUtilPercent, 1), "available": True, "source": "client-telemetry", "reason": None}
+    if tel.gpuTempC is not None:
+        base_metrics["gpu"]["temperature"] = {"value": round(tel.gpuTempC, 1), "available": True, "source": "client-telemetry", "reason": None}
+    if tel.vramUsedMB is not None:
+        base_metrics["gpu"]["vramUsedMB"] = {"value": round(tel.vramUsedMB, 0), "available": True, "source": "client-telemetry", "reason": None}
+    if tel.vramTotalMB is not None:
+        base_metrics["gpu"]["vramTotalMB"] = round(tel.vramTotalMB, 0)
+    if tel.vramUsedMB is not None and base_metrics["gpu"].get("vramTotalMB"):
+        pct = max(0.0, min(100.0, (tel.vramUsedMB / base_metrics["gpu"]["vramTotalMB"]) * 100.0))
+        base_metrics["gpu"]["vramPercent"] = {"value": round(pct, 1), "available": True, "source": "client-telemetry", "reason": None}
+    if tel.ramTotalGB is not None:
+        base_metrics["memory"]["totalBytes"] = int(tel.ramTotalGB * (1024 ** 3))
+    if tel.ramUsedGB is not None:
+        base_metrics["memory"]["usedBytes"] = int(tel.ramUsedGB * (1024 ** 3))
+        if base_metrics["memory"].get("totalBytes"):
+            avail = max(0, base_metrics["memory"]["totalBytes"] - base_metrics["memory"]["usedBytes"])
+            base_metrics["memory"]["availableBytes"] = avail
+    if tel.ramPercent is not None:
+        base_metrics["memory"]["percent"] = round(tel.ramPercent, 1)
+    elif tel.ramUsedGB is not None and tel.ramTotalGB:
+        base_metrics["memory"]["percent"] = round(max(0.0, min(100.0, (tel.ramUsedGB / tel.ramTotalGB) * 100.0)), 1)
+    return base_metrics
+
+
+def _build_hardware_from_browser_hints(hints: BrowserHints) -> Dict[str, Any]:
+    gpu_name = (hints.gpuRendererHint or "").strip()
+    if gpu_name:
+        vendor = detect_gpu_vendor(gpu_name)
+        integrated = is_integrated_gpu(gpu_name, vendor)
+        vram_mb = infer_vram_mb(gpu_name, integrated)
+        gpu_tier = estimate_gpu_tier(gpu_name, vram_mb, vendor, integrated)
+        gpu_obj = {
+            "id": "browser-gpu-0",
+            "index": 0,
+            "nvidiaIndex": None,
+            "name": gpu_name,
+            "vendor": vendor,
+            "type": "Integrated" if integrated else "Dedicated",
+            "isIntegrated": integrated,
+            "vramMB": vram_mb,
+            "tier": gpu_tier,
+        }
+    else:
+        gpu_obj = {"name": "Unavailable (not exposed by browser)", "vramMB": None, "isIntegrated": False, "tier": {"score": 0, "label": "Unknown"}}
+
+    ram_bytes = int(hints.approxRamGB * (1024 ** 3)) if hints.approxRamGB else None
+    return {
+        "source": "browser-detected",
+        "hostname": "Browser Hints (Partial)",
+        "cpu": {
+            "name": "Unavailable (exact model not exposed by browser)",
+            "vendor": "Unknown",
+            "cores": None,
+            "threads": hints.logicalThreads,
+            "tier": {"score": 0, "label": "Unknown"},
+        },
+        "gpus": [gpu_obj],
+        "primaryGpu": gpu_obj,
+        "hasMultiGpu": False,
+        "memory": {
+            "totalBytes": ram_bytes,
+            "installedBytes": 0,
+            "totalGB": hints.approxRamGB or 0,
+        },
+        "storage": {"totalBytes": None, "freeBytes": None, "volumes": [], "hasSSD": True},
+        "os": {"name": hints.platform or "Unavailable (browser-reported)"},
+    }
+
+
 @app.post("/api/assistant/chat")
 def assistant_chat(body: AssistantChatRequest):
     q = body.question.strip()
@@ -427,27 +529,44 @@ def assistant_chat(body: AssistantChatRequest):
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
     ai_cfg = _get_ai_config()
+    has_hints = bool(
+        body.browserHints
+        and (
+            body.browserHints.logicalThreads
+            or body.browserHints.approxRamGB
+            or body.browserHints.gpuRendererHint
+        )
+    )
     logger.info(
-        "Assistant chat request | provider=%s gemini_key_configured=%s model=%s hardware_provided=%s",
+        "Assistant chat request | provider=%s gemini_key_configured=%s model=%s hardware_provided=%s browser_hints_provided=%s telemetry_provided=%s",
         ai_cfg["provider"],
         str(ai_cfg["geminiKeyConfigured"]).lower(),
         ai_cfg["model"],
         str(body.hardware is not None).lower(),
+        str(has_hints).lower(),
+        str(body.telemetry is not None).lower(),
     )
 
     if body.hardware:
         hw = _build_hardware_from_spec(body.hardware)
-        metrics = _empty_web_metrics(hw)
+        if body.browserHints and not hw["cpu"].get("threads") and body.browserHints.logicalThreads:
+            hw["cpu"]["threads"] = body.browserHints.logicalThreads
+        metrics = _merge_telemetry(_empty_web_metrics(hw), body.telemetry)
         analysis = analyze_performance(hw, metrics, [])
+    elif has_hints and body.browserHints:
+        hw = _build_hardware_from_browser_hints(body.browserHints)
+        metrics = _merge_telemetry(_empty_web_metrics(hw), body.telemetry)
+        analysis = {"score": None, "healthLabel": "Partial browser-detected hardware hints (confirm full specs for exact checks)"}
     else:
         hw = {
+            "source": "missing",
             "cpu": {"name": "Not provided yet", "tier": {"score": 0, "label": "Unknown"}},
             "primaryGpu": {"name": "Not provided yet", "vramMB": None, "isIntegrated": False, "tier": {"score": 0, "label": "Unknown"}},
             "memory": {"totalBytes": None, "totalGB": 0},
             "storage": {"freeBytes": None, "volumes": [], "hasSSD": True},
             "os": {"name": "Not provided yet"},
         }
-        metrics = _empty_web_metrics(hw)
+        metrics = _merge_telemetry(_empty_web_metrics(hw), body.telemetry)
         analysis = {"score": 0, "healthLabel": "Enter your PC specs for tailored analysis"}
 
     # If user asks live telemetry questions without desktop app, give an honest clear answer

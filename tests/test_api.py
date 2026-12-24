@@ -501,6 +501,84 @@ class TestWebApiEndpoints:
         finally:
             assistant_mod._GEMINI_SEMAPHORE.release()
 
+    def test_browser_hints_and_live_telemetry_forwarded_honestly(self, client, monkeypatch):
+        import types
+
+        monkeypatch.setenv("GAMEASSIST_AI_PROVIDER", "gemini")
+        monkeypatch.setenv("GAMEASSIST_AI_ENABLED", "true")
+        monkeypatch.setenv("GEMINI_API_KEY", "AIza-TEST-HINTS-KEY")
+        monkeypatch.setenv("GAMEASSIST_AI_MODEL", "gemini-helium")
+
+        captured = {}
+
+        class _FakeClient:
+            def __init__(self, api_key=None):
+                def create(**kwargs):
+                    captured["sys"] = kwargs["system_instruction"]
+                    return types.SimpleNamespace(output_text="Analysis grounded in hints/telemetry.")
+                self.interactions = types.SimpleNamespace(create=create)
+
+        fake_genai = types.SimpleNamespace(Client=_FakeClient)
+        monkeypatch.setitem(sys.modules, "google", types.SimpleNamespace(genai=fake_genai))
+        monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
+
+        # Case 1: Only browserHints (no manual hardware saved yet) -> partial real GPU/threads/RAM hint forwarded
+        r_hints = client.post(
+            "/api/assistant/chat",
+            json={
+                "question": "Is my GPU limiting me in Valorant?",
+                "hardware": None,
+                "browserHints": {
+                    "logicalThreads": 4,
+                    "approxRamGB": 8,
+                    "platform": "Win32",
+                    "gpuRendererHint": "Intel(R) HD Graphics 520",
+                },
+            },
+        )
+        assert r_hints.status_code == 200
+        assert "Only partial browser-detected hints are available" in captured["sys"]
+        assert "Partial browser-detected hardware hints" in captured["sys"]
+        assert "Intel(R) HD Graphics 520" in captured["sys"]
+        assert "?C/4T" in captured["sys"]
+        assert "8.0 GB approx cap" in captured["sys"]
+        assert "load Unavailable" in captured["sys"]
+
+        # Case 2: Full hardware + live telemetry (CPU/GPU util, temps, VRAM used/total, RAM used/total)
+        r_tel = client.post(
+            "/api/assistant/chat",
+            json={
+                "question": "Do I have a CPU bottleneck?",
+                "hardware": {
+                    "cpu": "Intel Core i5-12400F",
+                    "gpu": "NVIDIA GeForce RTX 3060 12GB",
+                    "vramMB": 12288,
+                    "ramGB": 16,
+                    "storageGB": 250,
+                    "storageType": "NVMe SSD",
+                    "os": "Windows 11 64-bit",
+                },
+                "telemetry": {
+                    "cpuUtilPercent": 92.5,
+                    "gpuUtilPercent": 48.0,
+                    "ramUsedGB": 11.4,
+                    "ramTotalGB": 16.0,
+                    "ramPercent": 71.2,
+                    "vramUsedMB": 5120,
+                    "vramTotalMB": 12288,
+                    "cpuTempC": 78.0,
+                    "gpuTempC": 62.0,
+                },
+            },
+        )
+        assert r_tel.status_code == 200
+        assert "92.5%" in captured["sys"]
+        assert "48.0%" in captured["sys"]
+        assert "78.0°C" in captured["sys"]
+        assert "62.0°C" in captured["sys"]
+        assert "5120/12288 MB used" in captured["sys"]
+        assert "71.2%" in captured["sys"]
+
     def test_oversize_request_keeps_cors_header(self, client):
         big_body = '{"question":"' + ("a" * (1024 * 1024 + 50)) + '"}'
         r = client.post(

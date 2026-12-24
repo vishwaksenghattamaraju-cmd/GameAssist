@@ -37,6 +37,21 @@ export interface BrowserDetectedHints {
   logicalThreads: number | null;
   approxRamGB: number | null;
   platform: string | null;
+  gpuRendererHint: string | null;
+}
+
+export interface LiveTelemetryPayload {
+  cpuUtilPercent?: number | null;
+  gpuUtilPercent?: number | null;
+  ramUsedGB?: number | null;
+  ramTotalGB?: number | null;
+  ramPercent?: number | null;
+  vramUsedMB?: number | null;
+  vramTotalMB?: number | null;
+  cpuTempC?: number | null;
+  gpuTempC?: number | null;
+  cpuClockMHz?: number | null;
+  gpuClockMHz?: number | null;
 }
 
 interface GameAssistBridge {
@@ -66,7 +81,11 @@ interface GameAssistBridge {
     result?: CompatibilityResult | null;
   }>;
   analyzePerformance: (spec?: UserHardwareSpec | null) => Promise<PerformanceAnalysis>;
-  askAssistant: (question: string, spec?: UserHardwareSpec | null) => Promise<AssistantReply>;
+  askAssistant: (
+    question: string,
+    spec?: UserHardwareSpec | null,
+    telemetry?: LiveTelemetryPayload | null
+  ) => Promise<AssistantReply>;
   getLibrary: () => Promise<LibraryGame[]>;
   addGame: (game: Partial<LibraryGame>) => Promise<{ entry: LibraryGame; library: LibraryGame[] }>;
   updateGame: (game: Partial<LibraryGame> & { id: string }) => Promise<{
@@ -110,15 +129,52 @@ export function getApiBaseUrl(): string {
   return '';
 }
 
+let cachedGpuHint: string | null | undefined;
+
+function detectWebGlGpuHint(): string | null {
+  if (cachedGpuHint !== undefined) return cachedGpuHint;
+  if (typeof document === 'undefined') {
+    cachedGpuHint = null;
+    return null;
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')) as WebGLRenderingContext | null;
+    if (!gl) {
+      cachedGpuHint = null;
+      return null;
+    }
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!ext) {
+      cachedGpuHint = null;
+      return null;
+    }
+    const raw = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '').trim();
+    if (!raw || raw.toLowerCase() === 'unknown' || raw.toLowerCase().includes('swiftshader')) {
+      cachedGpuHint = null;
+      return null;
+    }
+    // Clean Chromium ANGLE wrapper: "ANGLE (Intel, Intel(R) HD Graphics 520 Direct3D11 vs_5_0 ps_5_0, ...)"
+    const angleMatch = raw.match(/^ANGLE\s*\([^,]+,\s*([^,(]+?)(?:\s+Direct3D|\s+OpenGL|\s+Vulkan|\s+Metal|\s+vs_|\s*\(|,|$)/i);
+    const cleaned = (angleMatch ? angleMatch[1] : raw).replace(/\s+/g, ' ').trim();
+    cachedGpuHint = cleaned.length >= 3 ? cleaned.slice(0, 140) : null;
+    return cachedGpuHint;
+  } catch {
+    cachedGpuHint = null;
+    return null;
+  }
+}
+
 export function getBrowserDetectedHints(): BrowserDetectedHints {
   if (typeof navigator === 'undefined') {
-    return { logicalThreads: null, approxRamGB: null, platform: null };
+    return { logicalThreads: null, approxRamGB: null, platform: null, gpuRendererHint: null };
   }
   const nav = navigator as Navigator & { deviceMemory?: number };
   return {
     logicalThreads: typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : null,
     approxRamGB: typeof nav.deviceMemory === 'number' ? nav.deviceMemory : null,
     platform: nav.platform || null,
+    gpuRendererHint: detectWebGlGpuHint(),
   };
 }
 
@@ -427,15 +483,22 @@ const webBridge: GameAssistBridge = {
     if (active.vramMB) params.set('vramMB', String(active.vramMB));
     return webFetch<PerformanceAnalysis>(`/api/recommendations?${params.toString()}`);
   },
-  askAssistant: async (question, spec) => {
+  askAssistant: async (question, spec, telemetry) => {
     // Use ?? so passing null never blocks falling back to saved specs in localStorage.
     // Timeout exceeds the 60s backend Gemini timeout + 1 bounded retry (30s) + short delay.
     const active = spec ?? loadSavedWebSpec();
+    const hints = getBrowserDetectedHints();
+    const hasHints = Boolean(hints.logicalThreads || hints.approxRamGB || hints.gpuRendererHint || hints.platform);
     return webFetch<AssistantReply>(
       '/api/assistant/chat',
       {
         method: 'POST',
-        body: JSON.stringify({ question, hardware: active || null }),
+        body: JSON.stringify({
+          question,
+          hardware: active || null,
+          browserHints: hasHints ? hints : null,
+          telemetry: telemetry || null,
+        }),
       },
       95000
     );

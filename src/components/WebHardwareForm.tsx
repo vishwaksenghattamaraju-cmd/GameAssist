@@ -20,7 +20,7 @@ export const WebHardwareForm: React.FC<WebHardwareFormProps> = ({
 }) => {
   const hints = getBrowserDetectedHints();
   const [cpu, setCpu] = useState(initial?.cpu || '');
-  const [gpu, setGpu] = useState(initial?.gpu || '');
+  const [gpu, setGpu] = useState(initial?.gpu || hints.gpuRendererHint || '');
   const [vramMB, setVramMB] = useState<string>(initial?.vramMB ? String(initial.vramMB) : '');
   const [ramGB, setRamGB] = useState<string>(initial?.ramGB ? String(initial.ramGB) : hints.approxRamGB ? String(hints.approxRamGB) : '16');
   const [storageGB, setStorageGB] = useState<string>(initial?.storageGB != null ? String(initial.storageGB) : '150');
@@ -68,12 +68,15 @@ export const WebHardwareForm: React.FC<WebHardwareFormProps> = ({
       </div>
 
       {/* Transparent browser-detected hints (only what browser genuinely exposes) */}
-      {(hints.logicalThreads || hints.approxRamGB) && (
+      {(hints.logicalThreads || hints.approxRamGB || hints.gpuRendererHint) && (
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300 bg-obsidian-950/60 border border-white/10 rounded-xl px-3.5 py-2">
           <Monitor className="w-3.5 h-3.5 text-accent-soft shrink-0" />
-          <span className="text-slate-400">Browser-reported hints (approximate):</span>
+          <span className="text-slate-400">Browser-reported hints (please verify):</span>
+          {hints.gpuRendererHint && (
+            <span className="font-mono text-slate-200">{hints.gpuRendererHint}</span>
+          )}
           {hints.logicalThreads && (
-            <span className="font-mono text-slate-200">{hints.logicalThreads} logical threads</span>
+            <span className="font-mono text-slate-200">· {hints.logicalThreads} logical threads</span>
           )}
           {hints.approxRamGB && (
             <span className="font-mono text-slate-200">· ~{hints.approxRamGB} GB RAM cap</span>

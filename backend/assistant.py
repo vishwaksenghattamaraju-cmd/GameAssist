@@ -80,16 +80,33 @@ def _build_system_summary(hw: Dict[str, Any], metrics: Dict[str, Any]) -> str:
     storage_type = disks[0].get("mediaType") if disks else None
     source = hw.get("source") or "auto-detected"
     is_web_user_spec = source == "user-provided"
+    is_browser_hints = source == "browser-detected"
 
     cpu_util = (metrics.get("cpu", {}).get("utilization") or {}).get("value")
     gpu_util = ((metrics.get("gpu") or {}).get("utilization") or {}).get("value")
     cpu_temp = (metrics.get("cpu", {}).get("temperature") or {}).get("value")
     gpu_temp = ((metrics.get("gpu") or {}).get("temperature") or {}).get("value")
+    vram_used = ((metrics.get("gpu") or {}).get("vramUsedMB") or {}).get("value")
+    vram_total = ((metrics.get("gpu") or {}).get("vramTotalMB")) or gpu.get("vramMB")
+    has_live_tel = any(v is not None for v in (cpu_util, gpu_util, cpu_temp, gpu_temp, mem.get("usedBytes")))
 
-    source_label = (
-        "User-provided PC specifications (Web Mode — live telemetry is NOT available)"
-        if is_web_user_spec
-        else "Auto-detected Windows hardware + live telemetry (Desktop Mode)"
+    if is_browser_hints:
+        source_label = "Partial browser-detected hardware hints (Web Mode — exact CPU model, VRAM, storage & live telemetry unavailable)"
+    elif is_web_user_spec:
+        source_label = (
+            "User-provided PC specifications + client telemetry"
+            if has_live_tel
+            else "User-provided PC specifications (Web Mode — live telemetry is NOT available)"
+        )
+    elif source == "missing":
+        source_label = "No hardware specifications provided yet"
+    else:
+        source_label = "Auto-detected Windows hardware + live telemetry (Desktop Mode)"
+
+    vram_str = (
+        f"{int(vram_used)}/{int(vram_total)} MB used"
+        if vram_used is not None and vram_total
+        else (f"{int(vram_total)} MB" if vram_total else "Unknown")
     )
 
     total_ram_bytes = mem.get("totalBytes") if mem.get("totalBytes") is not None else hw_mem.get("totalBytes")
@@ -97,7 +114,7 @@ def _build_system_summary(hw: Dict[str, Any], metrics: Dict[str, Any]) -> str:
         f"RAM: {_fmt_gb(mem.get('usedBytes'))} used / {_fmt_gb(total_ram_bytes)} total "
         f"({mem.get('percent')}%, {_fmt_gb(mem.get('availableBytes'))} available)"
         if mem.get("usedBytes") is not None and mem.get("percent") is not None
-        else f"RAM: {_fmt_gb(total_ram_bytes)} total (live usage unavailable in web mode)"
+        else f"RAM: {_fmt_gb(total_ram_bytes)} {'approx cap (browser hint)' if is_browser_hints else 'total (live usage unavailable in web mode)'}"
     )
     free_bytes = (metrics.get("storage") or {}).get("freeBytes")
     if free_bytes is None:
@@ -109,7 +126,7 @@ def _build_system_summary(hw: Dict[str, Any], metrics: Dict[str, Any]) -> str:
         f"CPU: {cpu.get('name', 'Unknown')} ({cpu.get('cores') or '?'}C/{cpu.get('threads') or '?'}T, "
         f"tier {cpu.get('tier', {}).get('score', '?')}/100, load {f'{cpu_util}%' if cpu_util is not None else 'Unavailable'}, "
         f"temp {f'{cpu_temp}°C' if cpu_temp is not None else 'Unavailable'})\n"
-        f"GPU: {gpu.get('name', 'Unknown')} ({gpu.get('type', '?')}, VRAM {gpu.get('vramMB') or 'Unknown'} MB, "
+        f"GPU: {gpu.get('name', 'Unknown')} ({gpu.get('type', '?')}, VRAM {vram_str}, "
         f"tier {gpu.get('tier', {}).get('score', '?')}/100, load {f'{gpu_util}%' if gpu_util is not None else 'Unavailable'}, "
         f"temp {f'{gpu_temp}°C' if gpu_temp is not None else 'Unavailable'})\n"
         f"{ram_line}\n"
@@ -342,13 +359,24 @@ def _local_answer(
 
 
 def _build_system_prompt(hw: Dict[str, Any], metrics: Dict[str, Any], analysis: Dict[str, Any]) -> str:
-    is_web = (hw.get("source") or "") == "user-provided"
-    note = (
-        "These specifications were manually entered by the user in Web Mode; live CPU/GPU usage, "
-        "clocks, temperatures, FPS, and running processes are unavailable — state that clearly if asked."
-        if is_web
-        else "These specifications and telemetry were detected directly from the user's Windows PC."
-    )
+    source = hw.get("source") or "auto-detected"
+    if source == "user-provided":
+        note = (
+            "These specifications were manually entered by the user in Web Mode; live CPU/GPU usage, "
+            "clocks, temperatures, FPS, and running processes are unavailable unless explicitly listed below — state that clearly if asked."
+        )
+    elif source == "browser-detected":
+        note = (
+            "Only partial browser-detected hints are available (exact CPU model, VRAM, storage, and live telemetry are unavailable). "
+            "State these limits clearly and suggest entering full PC specs for exact compatibility checks."
+        )
+    elif source == "missing":
+        note = (
+            "No hardware specifications or live telemetry were provided. "
+            "Do not guess the user's PC specs; ask them to enter their specs in GameAssist or use the Windows desktop app."
+        )
+    else:
+        note = "These specifications and telemetry were detected directly from the user's Windows PC."
     return (
         "You are GameAssist, a concise, accurate Windows PC gaming assistant. "
         f"{note} Never fabricate FPS, usage, specs, or temperature readings. "

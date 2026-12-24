@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Bot, Send, Sparkles, User, Wifi, WifiOff } from 'lucide-react';
+import { WebHardwareForm } from '../components/WebHardwareForm';
 import { useApp } from '../context/AppContext';
 import { getApi, loadSavedWebSpec } from '../lib/api';
 
@@ -76,7 +77,8 @@ function renderSimpleMarkdown(text: string): React.ReactNode {
 }
 
 export const GamingAssistant: React.FC = () => {
-  const { settings, setPage, isDesktop, webSpec, webAiConfigured } = useApp();
+  const { settings, setPage, isDesktop, webSpec, saveWebHardwareSpec, clearWebHardwareSpec, webAiConfigured } = useApp();
+  const [showSpecForm, setShowSpecForm] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -167,14 +169,18 @@ export const GamingAssistant: React.FC = () => {
           )}
           {!isDesktop && (
             <button
-              onClick={() => setPage('hardware')}
+              onClick={() => setShowSpecForm((v) => !v)}
               className={`ml-1 text-[11px] px-2 py-0.5 rounded-lg border transition ${
                 webSpec
                   ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
                   : 'bg-amber-500/10 text-amber-300 border-amber-500/30 hover:bg-amber-500/20'
               }`}
             >
-              {webSpec ? `Specs: ${webSpec.cpu} / ${webSpec.gpu}` : 'No PC specs saved — Add specs'}
+              {webSpec
+                ? `Specs: ${webSpec.cpu} / ${webSpec.gpu}`
+                : showSpecForm
+                ? 'Hide PC Specs Form'
+                : 'No PC specs saved — Add specs'}
             </button>
           )}
         </div>
@@ -182,6 +188,24 @@ export const GamingAssistant: React.FC = () => {
           Configure AI Provider
         </button>
       </div>
+
+      {/* Inline manual hardware specification fallback (Web Mode only) */}
+      {!isDesktop && showSpecForm && (
+        <div className="shrink-0">
+          <WebHardwareForm
+            initial={webSpec}
+            onSave={(spec) => {
+              saveWebHardwareSpec(spec);
+              setShowSpecForm(false);
+            }}
+            onClear={() => {
+              clearWebHardwareSpec();
+              setShowSpecForm(false);
+            }}
+            compact
+          />
+        </div>
+      )}
 
       {/* Chat Transcript */}
       <div className="ga-card flex-1 overflow-y-auto space-y-4 p-5">
