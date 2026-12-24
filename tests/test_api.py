@@ -198,11 +198,13 @@ class TestWebApiEndpoints:
         from backend.assistant import _format_external_ai_error
         import io, urllib.error
 
+        monkeypatch.setenv("GAMEASSIST_AI_PROVIDER", "openai")
         monkeypatch.setenv("GAMEASSIST_AI_ENABLED", "true")
         monkeypatch.setenv("GAMEASSIST_AI_ENDPOINT", "https://api.openai.com/v1/chat/completions")
         monkeypatch.setenv("GAMEASSIST_AI_MODEL", "gpt-4o-mini")
         monkeypatch.setenv("GAMEASSIST_AI_API_KEY", "sk-test-dummy-not-real")
         cfg = _get_ai_config()
+        assert cfg["provider"] == "openai"
         assert cfg["enabled"] is True
         assert cfg["model"] == "gpt-4o-mini"
         assert cfg["endpoint"] == "https://api.openai.com/v1/chat/completions"
@@ -210,6 +212,7 @@ class TestWebApiEndpoints:
         # Health endpoint must report boolean only, never leak the key
         h = client.get("/api/health").json()
         assert h["aiConfigured"] is True
+        assert h["aiProvider"] == "openai"
         assert "sk-test-dummy-not-real" not in str(h)
 
         # Readable external HTTP error messages (429 quota & 401 invalid key)
@@ -230,6 +233,101 @@ class TestWebApiEndpoints:
             io.BytesIO(b"{}"),
         )
         assert "api key" in _format_external_ai_error(err_401).lower()
+
+    def test_gemini_provider_uses_only_gemini_api_key_and_sdk(self, client, monkeypatch, caplog):
+        import logging
+        import types
+        from backend.api import _get_ai_config
+        from backend.assistant import _classify_gemini_error, ask_assistant
+
+        # Even if OPENAI_API_KEY and GAMEASSIST_AI_API_KEY are set, Gemini must ignore them
+        monkeypatch.setenv("GAMEASSIST_AI_PROVIDER", "gemini")
+        monkeypatch.setenv("GAMEASSIST_AI_ENABLED", "true")
+        monkeypatch.setenv("GAMEASSIST_AI_MODEL", "gpt-4o-mini")  # stale OpenAI model should fall back
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-should-be-ignored")
+        monkeypatch.setenv("GAMEASSIST_AI_API_KEY", "generic-should-be-ignored")
+        monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+        cfg_missing = _get_ai_config()
+        assert cfg_missing["provider"] == "gemini"
+        assert cfg_missing["apiKey"] == ""
+        assert cfg_missing["geminiKeyConfigured"] is False
+        assert cfg_missing["enabled"] is False
+        assert cfg_missing["model"] == "gemini-helium"
+
+        h_missing = client.get("/api/health").json()
+        assert h_missing["aiProvider"] == "gemini"
+        assert h_missing["geminiKeyConfigured"] is False
+        assert h_missing["aiConfigured"] is False
+        assert "sk-should-be-ignored" not in str(h_missing)
+
+        # Now set GEMINI_API_KEY and verify strict selection + never logging the secret
+        fake_secret = "AIza-TEST-SECRET-VALUE-DO-NOT-LOG"
+        monkeypatch.setenv("GEMINI_API_KEY", fake_secret)
+        monkeypatch.setenv("GAMEASSIST_AI_MODEL", "gemini-helium")
+        cfg_ok = _get_ai_config()
+        assert cfg_ok["provider"] == "gemini"
+        assert cfg_ok["geminiKeyConfigured"] is True
+        assert cfg_ok["enabled"] is True
+        assert cfg_ok["model"] == "gemini-helium"
+
+        captured = {}
+
+        class _FakeInteraction:
+            output_text = "Your RTX 3060 easily clears GTA V recommended specs."
+
+        class _FakeInteractions:
+            def create(self, **kwargs):
+                captured["kwargs"] = kwargs
+                return _FakeInteraction()
+
+        class _FakeClient:
+            def __init__(self, api_key=None):
+                captured["api_key"] = api_key
+                self.interactions = _FakeInteractions()
+
+        fake_genai = types.SimpleNamespace(Client=_FakeClient)
+        fake_google = types.SimpleNamespace(genai=fake_genai)
+        monkeypatch.setitem(sys.modules, "google", fake_google)
+        monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
+
+        with caplog.at_level(logging.INFO, logger="gameassist.assistant"):
+            reply = ask_assistant(
+                question="Can my PC run GTA V?",
+                hw={
+                    "cpu": {"name": "i5-12400F", "tier": {"score": 70}},
+                    "primaryGpu": {"name": "RTX 3060", "vramMB": 12288, "tier": {"score": 68}},
+                    "memory": {"totalGB": 16},
+                    "os": {"name": "Windows 11"},
+                },
+                metrics={"cpu": {}, "gpu": {}, "memory": {"totalBytes": 16 * 1024 ** 3}, "storage": {}},
+                processes=[],
+                analysis={"score": 88, "healthLabel": "Strong"},
+                ai_config=cfg_ok,
+            )
+
+        assert captured["api_key"] == fake_secret
+        assert captured["kwargs"]["model"] == "gemini-helium"
+        assert captured["kwargs"]["store"] is False
+        assert reply["mode"] == "external"
+        assert reply["provider"] == "gemini"
+        assert reply["model"] == "gemini-helium"
+        assert fake_secret not in caplog.text
+        assert "gemini_key_configured=true" in caplog.text
+        assert "status=200" in caplog.text
+        assert "error_category=none" in caplog.text
+
+        # Error classification sanity
+        class _Err(Exception):
+            def __init__(self, status_code, msg):
+                super().__init__(msg)
+                self.status_code = status_code
+
+        assert _classify_gemini_error(_Err(401, "API_KEY_INVALID"))[1] == "invalid_api_key"
+        assert _classify_gemini_error(_Err(403, "PERMISSION_DENIED"))[1] == "permission_denied"
+        assert _classify_gemini_error(_Err(404, "model not found"))[1] == "model_not_found"
+        assert _classify_gemini_error(_Err(429, "quota exceeded"))[1] == "quota_exceeded"
+        assert _classify_gemini_error(_Err(429, "rate limit"))[1] == "rate_limited"
 
     def test_oversize_request_keeps_cors_header(self, client):
         big_body = '{"question":"' + ("a" * (1024 * 1024 + 50)) + '"}'

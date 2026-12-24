@@ -10,11 +10,18 @@ Start from repo root:
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import time
 from collections import defaultdict, deque
 from typing import Any, Deque, Dict, List, Literal, Optional
+
+logging.basicConfig(
+    level=os.getenv("GAMEASSIST_LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+)
+logger = logging.getLogger("gameassist.api")
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -72,17 +79,64 @@ def _get_allowed_origin_regex() -> Optional[str]:
     return DEFAULT_VERCEL_PREVIEW_REGEX
 
 
+DEFAULT_GEMINI_MODEL = "gemini-helium"
+
+
 def _get_ai_config() -> Dict[str, Any]:
-    enabled = os.getenv("GAMEASSIST_AI_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+    """Read server-side AI configuration strictly per provider.
+
+    When GAMEASSIST_AI_PROVIDER=gemini, authentication uses ONLY GEMINI_API_KEY
+    (never OPENAI_API_KEY or GAMEASSIST_AI_API_KEY).
+    """
+    raw_enabled = os.getenv("GAMEASSIST_AI_ENABLED", "false").strip().lower()
+    enabled_flag = raw_enabled in ("1", "true", "yes", "on")
+    provider = os.getenv("GAMEASSIST_AI_PROVIDER", "openai").strip().lower() or "openai"
+    raw_model = os.getenv("GAMEASSIST_AI_MODEL", "").strip()
+
+    gemini_key_present = bool(os.getenv("GEMINI_API_KEY", "").strip())
+
+    if provider == "gemini":
+        # Strictly read GEMINI_API_KEY only — never fall back to OpenAI/generic keys
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if raw_model and (raw_model.startswith("gemini-") or raw_model.startswith("gemma-")):
+            model = raw_model
+        else:
+            model = DEFAULT_GEMINI_MODEL
+        return {
+            "provider": "gemini",
+            "enabled": enabled_flag and bool(api_key),
+            "endpoint": "",
+            "model": model,
+            "apiKey": api_key,
+            "geminiKeyConfigured": gemini_key_present,
+        }
+
+    # OpenAI-compatible provider (explicit non-Gemini path)
     endpoint = os.getenv("GAMEASSIST_AI_ENDPOINT", "https://api.openai.com/v1/chat/completions").strip()
-    model = os.getenv("GAMEASSIST_AI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
+    model = raw_model or "gpt-4o-mini"
     api_key = os.getenv("GAMEASSIST_AI_API_KEY", "").strip()
     return {
-        "enabled": enabled and bool(api_key) and endpoint.startswith("https://"),
+        "provider": provider,
+        "enabled": enabled_flag and bool(api_key) and endpoint.startswith("https://"),
         "endpoint": endpoint,
         "model": model,
         "apiKey": api_key,
+        "geminiKeyConfigured": gemini_key_present,
     }
+
+
+def _log_ai_startup_status() -> None:
+    cfg = _get_ai_config()
+    logger.info(
+        "AI config loaded | provider=%s gemini_key_configured=%s model=%s ai_enabled=%s",
+        cfg["provider"],
+        str(cfg["geminiKeyConfigured"]).lower(),
+        cfg["model"],
+        str(cfg["enabled"]).lower(),
+    )
+
+
+_log_ai_startup_status()
 
 
 app = FastAPI(
@@ -299,6 +353,9 @@ def health():
         "version": APP_VERSION,
         "mode": "web",
         "gamesCount": len(load_games()),
+        "aiProvider": ai_cfg["provider"],
+        "aiModel": ai_cfg["model"],
+        "geminiKeyConfigured": ai_cfg["geminiKeyConfigured"],
         "aiConfigured": ai_cfg["enabled"],
         "liveHardwareMonitoring": False,
     }

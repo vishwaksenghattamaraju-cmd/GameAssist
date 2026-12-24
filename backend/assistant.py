@@ -7,15 +7,20 @@ OpenAI-compatible HTTPS API when the user enables it and provides credentials.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional
 
+logger = logging.getLogger("gameassist.assistant")
+
 try:
     from .compatibility import check_all_games, check_single_game, load_games
 except ImportError:
     from compatibility import check_all_games, check_single_game, load_games
+
+DEFAULT_GEMINI_MODEL = "gemini-helium"
 
 
 def _fmt_gb(b: Optional[float]) -> str:
@@ -274,6 +279,107 @@ def _local_answer(
     }
 
 
+def _build_system_prompt(hw: Dict[str, Any], metrics: Dict[str, Any], analysis: Dict[str, Any]) -> str:
+    return (
+        "You are GameAssist, a concise, accurate Windows PC gaming assistant. "
+        "Base every claim on the system data below. Never fabricate FPS, usage, or temperature readings. "
+        "Only recommend safe, reversible optimizations (no overclocking, voltage, or registry edits).\n\n"
+        f"SYSTEM SNAPSHOT:\n{_build_system_summary(hw, metrics)}\n"
+        f"Health Score: {analysis.get('score')}/100 ({analysis.get('healthLabel')})"
+    )
+
+
+def _classify_gemini_error(exc: Exception) -> tuple[Optional[int], str, str]:
+    """Return (http_status, error_category, safe_message). Never includes API keys."""
+    status: Optional[int] = None
+    for attr in ("status_code", "code"):
+        val = getattr(exc, attr, None)
+        if isinstance(val, int) and 100 <= val <= 599:
+            status = val
+            break
+
+    msg_low = str(exc).lower()
+    if status == 401 or "api_key_invalid" in msg_low or "invalid api key" in msg_low or "unauthenticated" in msg_low:
+        return status or 401, "invalid_api_key", "invalid or unauthorized GEMINI_API_KEY"
+    if status == 403 or "permission_denied" in msg_low or "forbidden" in msg_low:
+        return status or 403, "permission_denied", "Gemini API permission denied for this key or model"
+    if status == 404 or "not_found" in msg_low or ("model" in msg_low and "not found" in msg_low):
+        return status or 404, "model_not_found", "selected Gemini model was not found"
+    if status == 429 or "resource_exhausted" in msg_low or "quota" in msg_low or "rate limit" in msg_low:
+        cat = "quota_exceeded" if "quota" in msg_low else "rate_limited"
+        return status or 429, cat, "Gemini API quota or rate limit exceeded"
+    if status == 400 or "invalid_argument" in msg_low:
+        return status or 400, "invalid_request", "Gemini API rejected the request parameters"
+    if isinstance(exc, TimeoutError) or "timeout" in msg_low or "timed out" in msg_low:
+        return status, "timeout", "Gemini API request timed out"
+    if "connection" in msg_low or "network" in msg_low or "dns" in msg_low:
+        return status, "network_error", "network error connecting to Gemini API"
+    if status and status >= 500:
+        return status, "provider_server_error", f"Gemini API server error (HTTP {status})"
+    return status, "provider_error", type(exc).__name__
+
+
+def _gemini_ai_answer(
+    question: str,
+    hw: Dict[str, Any],
+    metrics: Dict[str, Any],
+    analysis: Dict[str, Any],
+    ai_config: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Call Google Gemini strictly with GEMINI_API_KEY via the official google-genai SDK."""
+    api_key = (ai_config.get("apiKey") or "").strip()
+    model = (ai_config.get("model") or DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+    if not api_key:
+        logger.warning(
+            "AI call skipped | provider=gemini gemini_key_configured=false model=%s error_category=missing_api_key",
+            model,
+        )
+        raise ValueError("GEMINI_API_KEY is not configured.")
+
+    try:
+        from google import genai
+    except ImportError as exc:
+        logger.error(
+            "AI SDK missing | provider=gemini gemini_key_configured=true model=%s error_category=sdk_missing",
+            model,
+        )
+        raise RuntimeError("google-genai SDK is not installed on the server.") from exc
+
+    sys_prompt = _build_system_prompt(hw, metrics, analysis)
+    client = genai.Client(api_key=api_key)
+    try:
+        interaction = client.interactions.create(
+            model=model,
+            system_instruction=sys_prompt,
+            input=question,
+            store=False,
+            timeout=20.0,
+        )
+    except Exception as exc:
+        http_status, category, safe_msg = _classify_gemini_error(exc)
+        logger.warning(
+            "AI call failed | provider=gemini gemini_key_configured=true model=%s status=%s error_category=%s",
+            model,
+            http_status if http_status is not None else "none",
+            category,
+        )
+        raise RuntimeError(f"{category}: {safe_msg}") from exc
+
+    reply = (getattr(interaction, "output_text", None) or "").strip()
+    if not reply:
+        logger.warning(
+            "AI call empty | provider=gemini gemini_key_configured=true model=%s status=200 error_category=empty_response",
+            model,
+        )
+        raise RuntimeError("empty_response: Gemini returned no text output")
+
+    logger.info(
+        "AI call ok | provider=gemini gemini_key_configured=true model=%s status=200 error_category=none",
+        model,
+    )
+    return {"mode": "external", "provider": "gemini", "model": model, "reply": reply}
+
+
 def _external_ai_answer(
     question: str,
     hw: Dict[str, Any],
@@ -290,13 +396,7 @@ def _external_ai_answer(
     if not endpoint.startswith("https://"):
         raise ValueError("External AI endpoint must use HTTPS.")
 
-    sys_prompt = (
-        "You are GameAssist, a concise, accurate Windows PC gaming assistant. "
-        "Base every claim on the live telemetry below. Never fabricate FPS or temperature readings. "
-        "Only recommend safe, reversible optimizations (no overclocking, voltage, or registry edits).\n\n"
-        f"LIVE SYSTEM SNAPSHOT:\n{_build_system_summary(hw, metrics)}\n"
-        f"Health Score: {analysis.get('score')}/100 ({analysis.get('healthLabel')})"
-    )
+    sys_prompt = _build_system_prompt(hw, metrics, analysis)
 
     payload = json.dumps(
         {
@@ -322,7 +422,7 @@ def _external_ai_answer(
     with urllib.request.urlopen(req, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     reply = data["choices"][0]["message"]["content"]
-    return {"mode": "external", "model": model, "reply": reply}
+    return {"mode": "external", "provider": "openai", "model": model, "reply": reply}
 
 
 def _format_external_ai_error(exc: Exception) -> str:
@@ -364,14 +464,33 @@ def ask_assistant(
     analysis: Dict[str, Any],
     ai_config: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    if ai_config and ai_config.get("enabled") and ai_config.get("apiKey"):
-        try:
-            return _external_ai_answer(question, hw, metrics, analysis, ai_config)
-        except Exception as exc:
+    if ai_config and ai_config.get("enabled"):
+        provider = str(ai_config.get("provider") or "openai").strip().lower()
+        if provider == "gemini":
+            if ai_config.get("apiKey"):
+                try:
+                    return _gemini_ai_answer(question, hw, metrics, analysis, ai_config)
+                except Exception as exc:
+                    local = _local_answer(question, hw, metrics, processes, analysis)
+                    local["warning"] = (
+                        f"External AI unavailable ({exc}). "
+                        "Answered offline using GameAssist's built-in analyzer."
+                    )
+                    return local
             local = _local_answer(question, hw, metrics, processes, analysis)
             local["warning"] = (
-                f"External AI unavailable ({_format_external_ai_error(exc)}). "
+                "Gemini provider is selected, but GEMINI_API_KEY is not configured. "
                 "Answered offline using GameAssist's built-in analyzer."
             )
             return local
+        if ai_config.get("apiKey"):
+            try:
+                return _external_ai_answer(question, hw, metrics, analysis, ai_config)
+            except Exception as exc:
+                local = _local_answer(question, hw, metrics, processes, analysis)
+                local["warning"] = (
+                    f"External AI unavailable ({_format_external_ai_error(exc)}). "
+                    "Answered offline using GameAssist's built-in analyzer."
+                )
+                return local
     return _local_answer(question, hw, metrics, processes, analysis)
