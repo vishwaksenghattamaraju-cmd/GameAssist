@@ -126,20 +126,31 @@ export function loadSavedWebSpec(): UserHardwareSpec | null {
   try {
     const raw = localStorage.getItem(WEB_SPEC_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<UserHardwareSpec>;
-    if (!parsed.cpu || !parsed.gpu || typeof parsed.ramGB !== 'number' || typeof parsed.storageGB !== 'number') {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const cpu = typeof parsed.cpu === 'string' ? parsed.cpu.trim() : '';
+    const gpu = typeof parsed.gpu === 'string' ? parsed.gpu.trim() : '';
+    const ramGB = Number(parsed.ramGB);
+    const storageGB = Number(parsed.storageGB);
+    const rawVram = parsed.vramMB != null && parsed.vramMB !== '' ? Number(parsed.vramMB) : null;
+    const rawThreads = parsed.cpuThreads != null && parsed.cpuThreads !== '' ? Number(parsed.cpuThreads) : null;
+    const rawCores = parsed.cpuCores != null && parsed.cpuCores !== '' ? Number(parsed.cpuCores) : null;
+    if (cpu.length < 2 || gpu.length < 2 || !Number.isFinite(ramGB) || ramGB <= 0.5 || !Number.isFinite(storageGB) || storageGB < 0) {
       return null;
     }
+    const validStorageTypes = ['NVMe SSD', 'SSD', 'HDD', 'Unknown'] as const;
+    const storageType = validStorageTypes.includes(parsed.storageType as (typeof validStorageTypes)[number])
+      ? (parsed.storageType as UserHardwareSpec['storageType'])
+      : 'SSD';
     return {
-      cpu: parsed.cpu,
-      gpu: parsed.gpu,
-      vramMB: parsed.vramMB ?? null,
-      ramGB: parsed.ramGB,
-      storageGB: parsed.storageGB,
-      storageType: parsed.storageType || 'SSD',
-      os: parsed.os || 'Windows 11 64-bit',
-      cpuCores: parsed.cpuCores ?? null,
-      cpuThreads: parsed.cpuThreads ?? null,
+      cpu,
+      gpu,
+      vramMB: rawVram != null && Number.isFinite(rawVram) && rawVram >= 128 ? Math.round(rawVram) : null,
+      ramGB,
+      storageGB,
+      storageType,
+      os: typeof parsed.os === 'string' && parsed.os.trim() ? parsed.os.trim() : 'Windows 11 64-bit',
+      cpuCores: rawCores != null && Number.isFinite(rawCores) && rawCores >= 1 ? Math.round(rawCores) : null,
+      cpuThreads: rawThreads != null && Number.isFinite(rawThreads) && rawThreads >= 1 ? Math.round(rawThreads) : null,
     };
   } catch {
     return null;
@@ -417,14 +428,16 @@ const webBridge: GameAssistBridge = {
     return webFetch<PerformanceAnalysis>(`/api/recommendations?${params.toString()}`);
   },
   askAssistant: async (question, spec) => {
-    const active = spec !== undefined ? spec : loadSavedWebSpec();
+    // Use ?? so passing null never blocks falling back to saved specs in localStorage.
+    // Timeout exceeds the 60s backend Gemini timeout + 1 bounded retry (30s) + short delay.
+    const active = spec ?? loadSavedWebSpec();
     return webFetch<AssistantReply>(
       '/api/assistant/chat',
       {
         method: 'POST',
         body: JSON.stringify({ question, hardware: active || null }),
       },
-      30000
+      95000
     );
   },
   getLibrary: async () => [],

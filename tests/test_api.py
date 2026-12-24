@@ -329,6 +329,178 @@ class TestWebApiEndpoints:
         assert _classify_gemini_error(_Err(429, "quota exceeded"))[1] == "quota_exceeded"
         assert _classify_gemini_error(_Err(429, "rate limit"))[1] == "rate_limited"
 
+    def test_chat_endpoint_forwards_saved_hardware_to_gemini(self, client, monkeypatch):
+        import types
+
+        monkeypatch.setenv("GAMEASSIST_AI_PROVIDER", "gemini")
+        monkeypatch.setenv("GAMEASSIST_AI_ENABLED", "true")
+        monkeypatch.setenv("GEMINI_API_KEY", "AIza-TEST-KEY-NOT-LOGGED")
+        monkeypatch.setenv("GAMEASSIST_AI_MODEL", "gemini-helium")
+
+        captured = {}
+
+        class _FakeInteraction:
+            output_text = "On your Intel Core i7-6600U and Intel HD Graphics 520, lower Valorant settings to 720p Low."
+
+        class _FakeInteractions:
+            def create(self, **kwargs):
+                captured["kwargs"] = kwargs
+                return _FakeInteraction()
+
+        class _FakeClient:
+            def __init__(self, api_key=None):
+                self.interactions = _FakeInteractions()
+
+        fake_genai = types.SimpleNamespace(Client=_FakeClient)
+        monkeypatch.setitem(sys.modules, "google", types.SimpleNamespace(genai=fake_genai))
+        monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
+
+        r = client.post(
+            "/api/assistant/chat",
+            json={
+                "question": "Why is my PC lagging in Valorant?",
+                "hardware": {
+                    "cpu": "Intel Core i7-6600U",
+                    "gpu": "Intel HD Graphics 520",
+                    "vramMB": 1024,
+                    "ramGB": 16,
+                    "storageGB": 150,
+                    "storageType": "NVMe SSD",
+                    "os": "Windows 11 64-bit",
+                    "cpuThreads": 4,
+                },
+            },
+        )
+        assert r.status_code == 200
+        sys_inst = captured["kwargs"]["system_instruction"]
+        assert "User-provided PC specifications" in sys_inst
+        assert "Intel Core i7-6600U" in sys_inst
+        assert "Intel HD Graphics 520" in sys_inst
+        assert "1024 MB" in sys_inst
+        assert "16.0 GB total" in sys_inst
+        assert "NVMe SSD" in sys_inst
+        assert "Windows 11 64-bit" in sys_inst
+        assert r.json()["mode"] == "external"
+        assert r.json()["provider"] == "gemini"
+
+    def test_gemini_timeout_retry_and_non_retryable_errors(self, client, monkeypatch, caplog):
+        import logging
+        import threading
+        import time
+        import types
+        import backend.assistant as assistant_mod
+
+        monkeypatch.setenv("GAMEASSIST_AI_PROVIDER", "gemini")
+        monkeypatch.setenv("GAMEASSIST_AI_ENABLED", "true")
+        monkeypatch.setenv("GEMINI_API_KEY", "AIza-TEST-RETRY-SECRET")
+        monkeypatch.setenv("GAMEASSIST_AI_MODEL", "gemini-helium")
+        monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", "60")
+        monkeypatch.setenv("GEMINI_MAX_RETRIES", "1")
+        monkeypatch.setenv("GEMINI_RETRY_DELAY_SECONDS", "0.2")
+
+        hw_payload = {
+            "cpu": "Intel Core i5-12400F",
+            "gpu": "NVIDIA GeForce RTX 3060",
+            "ramGB": 16,
+            "storageGB": 200,
+            "storageType": "SSD",
+            "os": "Windows 11 64-bit",
+        }
+
+        def _install_fake(create_fn):
+            class _FakeClient:
+                def __init__(self, api_key=None):
+                    self.interactions = types.SimpleNamespace(create=create_fn)
+
+            fake_genai = types.SimpleNamespace(Client=_FakeClient)
+            monkeypatch.setitem(sys.modules, "google", types.SimpleNamespace(genai=fake_genai))
+            monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
+
+        # 1. Slow response succeeds on first attempt with 60s timeout + duration logged
+        slow_calls = []
+
+        def slow_ok(**kwargs):
+            slow_calls.append(kwargs)
+            time.sleep(0.05)
+            return types.SimpleNamespace(output_text="Slow but valid Gemini response.")
+
+        _install_fake(slow_ok)
+        with caplog.at_level(logging.INFO, logger="gameassist.assistant"):
+            r_slow = client.post("/api/assistant/chat", json={"question": "Can my PC run GTA V?", "hardware": hw_payload})
+        assert r_slow.status_code == 200
+        assert r_slow.json()["mode"] == "external"
+        assert len(slow_calls) == 1
+        assert slow_calls[0]["timeout"] == 60.0
+        assert "duration_ms=" in caplog.text
+        assert "AIza-TEST-RETRY-SECRET" not in caplog.text
+
+        # 2. Transient timeout -> 1 controlled retry -> succeeds, preserving hardware on both attempts
+        retry_calls = []
+
+        def timeout_then_ok(**kwargs):
+            retry_calls.append(kwargs)
+            if len(retry_calls) == 1:
+                raise TimeoutError("request timed out")
+            return types.SimpleNamespace(output_text="Recovered on retry.")
+
+        _install_fake(timeout_then_ok)
+        r_retry = client.post("/api/assistant/chat", json={"question": "Can my PC run GTA V?", "hardware": hw_payload})
+        assert r_retry.status_code == 200
+        assert r_retry.json()["mode"] == "external"
+        assert r_retry.json()["reply"] == "Recovered on retry."
+        assert len(retry_calls) == 2
+        assert "Intel Core i5-12400F" in retry_calls[0]["system_instruction"]
+        assert "Intel Core i5-12400F" in retry_calls[1]["system_instruction"]
+
+        # 3. Repeated timeout -> stops after 1 retry (2 total attempts) -> offline rule-based fallback
+        fail_calls = []
+
+        def always_timeout(**kwargs):
+            fail_calls.append(kwargs)
+            raise TimeoutError("request timed out")
+
+        _install_fake(always_timeout)
+        r_fb = client.post("/api/assistant/chat", json={"question": "Can my PC run GTA V?", "hardware": hw_payload})
+        assert r_fb.status_code == 200
+        assert r_fb.json()["mode"] == "local"
+        assert "timeout" in r_fb.json()["warning"].lower()
+        assert len(fail_calls) == 2
+
+        # 4. Non-retryable errors (quota 429, auth 401, model 404) -> 0 retries (1 attempt only!)
+        for code, msg, expect_cat in [
+            (429, "insufficient_quota", "quota_exceeded"),
+            (401, "API_KEY_INVALID", "invalid_api_key"),
+            (404, "model not found", "model_not_found"),
+        ]:
+            non_retry_calls = []
+
+            class _ApiErr(Exception):
+                def __init__(self, sc, m):
+                    super().__init__(m)
+                    self.status_code = sc
+
+            def fail_once(**kwargs):
+                non_retry_calls.append(kwargs)
+                raise _ApiErr(code, msg)
+
+            _install_fake(fail_once)
+            rf = client.post("/api/assistant/chat", json={"question": "Can my PC run GTA V?", "hardware": hw_payload})
+            assert rf.status_code == 200
+            assert rf.json()["mode"] == "local"
+            assert expect_cat in rf.json()["warning"].lower()
+            assert len(non_retry_calls) == 1
+
+        # 5. Concurrency limit falls back cleanly without blocking or spawning unbounded requests
+        monkeypatch.setattr(assistant_mod, "_GEMINI_SEMAPHORE", threading.BoundedSemaphore(1))
+        assert assistant_mod._GEMINI_SEMAPHORE.acquire(blocking=False) is True
+        try:
+            rc = client.post("/api/assistant/chat", json={"question": "Can my PC run GTA V?", "hardware": hw_payload})
+            assert rc.status_code == 200
+            assert rc.json()["mode"] == "local"
+            assert "concurrency_limit" in rc.json()["warning"].lower()
+        finally:
+            assistant_mod._GEMINI_SEMAPHORE.release()
+
     def test_oversize_request_keeps_cors_header(self, client):
         big_body = '{"question":"' + ("a" * (1024 * 1024 + 50)) + '"}'
         r = client.post(

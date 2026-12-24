@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Bot, Send, Sparkles, User, Wifi, WifiOff } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { getApi } from '../lib/api';
+import { getApi, loadSavedWebSpec } from '../lib/api';
 
 interface ChatMessage {
   id: string;
@@ -87,18 +87,21 @@ export const GamingAssistant: React.FC = () => {
   ]);
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
+  const inFlightRef = useRef(false);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   async function sendQuestion(text: string) {
     const q = text.trim();
-    if (!q || thinking) return;
+    if (!q || thinking || inFlightRef.current) return;
+    inFlightRef.current = true;
     setInput('');
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: 'user', text: q }]);
     setThinking(true);
     setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
 
     try {
-      const res = await getApi().askAssistant(q, isDesktop ? undefined : webSpec);
+      const hardwareToSend = isDesktop ? undefined : (webSpec ?? loadSavedWebSpec());
+      const res = await getApi().askAssistant(q, hardwareToSend);
       setMessages((prev) => [
         ...prev,
         {
@@ -120,6 +123,7 @@ export const GamingAssistant: React.FC = () => {
         },
       ]);
     } finally {
+      inFlightRef.current = false;
       setThinking(false);
       setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
     }
@@ -129,7 +133,7 @@ export const GamingAssistant: React.FC = () => {
     <div className="flex flex-col h-[calc(100vh-116px)] gap-4 animate-fade-in-up">
       {/* Mode Banner */}
       <div className="ga-card py-2.5 px-4 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           {!isDesktop ? (
             webAiConfigured ? (
               <>
@@ -160,6 +164,18 @@ export const GamingAssistant: React.FC = () => {
                 Mode: <strong className="text-emerald-300">Local Offline Analyzer</strong> · Uses live system telemetry (no API key required)
               </span>
             </>
+          )}
+          {!isDesktop && (
+            <button
+              onClick={() => setPage('hardware')}
+              className={`ml-1 text-[11px] px-2 py-0.5 rounded-lg border transition ${
+                webSpec
+                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
+                  : 'bg-amber-500/10 text-amber-300 border-amber-500/30 hover:bg-amber-500/20'
+              }`}
+            >
+              {webSpec ? `Specs: ${webSpec.cpu} / ${webSpec.gpu}` : 'No PC specs saved — Add specs'}
+            </button>
           )}
         </div>
         <button onClick={() => setPage('settings')} className="text-xs text-accent-soft hover:underline">

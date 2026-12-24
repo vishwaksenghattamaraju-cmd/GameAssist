@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import threading
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional
@@ -21,6 +24,44 @@ except ImportError:
     from compatibility import check_all_games, check_single_game, load_games
 
 DEFAULT_GEMINI_MODEL = "gemini-helium"
+DEFAULT_GEMINI_TIMEOUT_SECONDS = 60.0
+DEFAULT_GEMINI_RETRY_DELAY_SECONDS = 1.5
+TRANSIENT_GEMINI_ERRORS = {"timeout", "network_error", "provider_server_error"}
+
+
+def _get_gemini_timeout() -> float:
+    try:
+        val = float(os.getenv("GEMINI_TIMEOUT_SECONDS", str(DEFAULT_GEMINI_TIMEOUT_SECONDS)))
+        return max(10.0, min(120.0, val))
+    except Exception:
+        return DEFAULT_GEMINI_TIMEOUT_SECONDS
+
+
+def _get_gemini_max_retries() -> int:
+    try:
+        val = int(os.getenv("GEMINI_MAX_RETRIES", "1"))
+        return max(0, min(1, val))
+    except Exception:
+        return 1
+
+
+def _get_gemini_retry_delay() -> float:
+    try:
+        val = float(os.getenv("GEMINI_RETRY_DELAY_SECONDS", str(DEFAULT_GEMINI_RETRY_DELAY_SECONDS)))
+        return max(0.2, min(5.0, val))
+    except Exception:
+        return DEFAULT_GEMINI_RETRY_DELAY_SECONDS
+
+
+def _get_max_concurrent_gemini() -> int:
+    try:
+        val = int(os.getenv("GEMINI_MAX_CONCURRENT", "4"))
+        return max(1, min(20, val))
+    except Exception:
+        return 4
+
+
+_GEMINI_SEMAPHORE = threading.BoundedSemaphore(_get_max_concurrent_gemini())
 
 
 def _fmt_gb(b: Optional[float]) -> str:
@@ -33,17 +74,38 @@ def _build_system_summary(hw: Dict[str, Any], metrics: Dict[str, Any]) -> str:
     cpu = hw.get("cpu") or {}
     gpu = hw.get("primaryGpu") or {}
     mem = metrics.get("memory") or {}
+    hw_mem = hw.get("memory") or {}
+    stor_hw = hw.get("storage") or {}
+    disks = stor_hw.get("physicalDisks") or []
+    storage_type = disks[0].get("mediaType") if disks else None
+    source = hw.get("source") or "auto-detected"
+    is_web_user_spec = source == "user-provided"
+
     cpu_util = (metrics.get("cpu", {}).get("utilization") or {}).get("value")
     gpu_util = ((metrics.get("gpu") or {}).get("utilization") or {}).get("value")
     cpu_temp = (metrics.get("cpu", {}).get("temperature") or {}).get("value")
     gpu_temp = ((metrics.get("gpu") or {}).get("temperature") or {}).get("value")
-    ram_line = (
-        f"RAM: {_fmt_gb(mem.get('usedBytes'))} used / {_fmt_gb(mem.get('totalBytes'))} total "
-        f"({mem.get('percent')}% , {_fmt_gb(mem.get('availableBytes'))} available)"
-        if mem.get("usedBytes") is not None and mem.get("percent") is not None
-        else f"RAM: {_fmt_gb(mem.get('totalBytes'))} total (live usage unavailable in web mode)"
+
+    source_label = (
+        "User-provided PC specifications (Web Mode — live telemetry is NOT available)"
+        if is_web_user_spec
+        else "Auto-detected Windows hardware + live telemetry (Desktop Mode)"
     )
+
+    total_ram_bytes = mem.get("totalBytes") if mem.get("totalBytes") is not None else hw_mem.get("totalBytes")
+    ram_line = (
+        f"RAM: {_fmt_gb(mem.get('usedBytes'))} used / {_fmt_gb(total_ram_bytes)} total "
+        f"({mem.get('percent')}%, {_fmt_gb(mem.get('availableBytes'))} available)"
+        if mem.get("usedBytes") is not None and mem.get("percent") is not None
+        else f"RAM: {_fmt_gb(total_ram_bytes)} total (live usage unavailable in web mode)"
+    )
+    free_bytes = (metrics.get("storage") or {}).get("freeBytes")
+    if free_bytes is None:
+        free_bytes = stor_hw.get("freeBytes")
+    storage_line = f"Storage free: {_fmt_gb(free_bytes)}" + (f" ({storage_type})" if storage_type else "")
+
     return (
+        f"Source: {source_label}\n"
         f"CPU: {cpu.get('name', 'Unknown')} ({cpu.get('cores') or '?'}C/{cpu.get('threads') or '?'}T, "
         f"tier {cpu.get('tier', {}).get('score', '?')}/100, load {f'{cpu_util}%' if cpu_util is not None else 'Unavailable'}, "
         f"temp {f'{cpu_temp}°C' if cpu_temp is not None else 'Unavailable'})\n"
@@ -51,7 +113,7 @@ def _build_system_summary(hw: Dict[str, Any], metrics: Dict[str, Any]) -> str:
         f"tier {gpu.get('tier', {}).get('score', '?')}/100, load {f'{gpu_util}%' if gpu_util is not None else 'Unavailable'}, "
         f"temp {f'{gpu_temp}°C' if gpu_temp is not None else 'Unavailable'})\n"
         f"{ram_line}\n"
-        f"Storage free: {_fmt_gb((metrics.get('storage') or {}).get('freeBytes'))}\n"
+        f"{storage_line}\n"
         f"OS: {(hw.get('os') or {}).get('name', 'Windows')}"
     )
 
@@ -280,9 +342,16 @@ def _local_answer(
 
 
 def _build_system_prompt(hw: Dict[str, Any], metrics: Dict[str, Any], analysis: Dict[str, Any]) -> str:
+    is_web = (hw.get("source") or "") == "user-provided"
+    note = (
+        "These specifications were manually entered by the user in Web Mode; live CPU/GPU usage, "
+        "clocks, temperatures, FPS, and running processes are unavailable — state that clearly if asked."
+        if is_web
+        else "These specifications and telemetry were detected directly from the user's Windows PC."
+    )
     return (
         "You are GameAssist, a concise, accurate Windows PC gaming assistant. "
-        "Base every claim on the system data below. Never fabricate FPS, usage, or temperature readings. "
+        f"{note} Never fabricate FPS, usage, specs, or temperature readings. "
         "Only recommend safe, reversible optimizations (no overclocking, voltage, or registry edits).\n\n"
         f"SYSTEM SNAPSHOT:\n{_build_system_summary(hw, metrics)}\n"
         f"Health Score: {analysis.get('score')}/100 ({analysis.get('healthLabel')})"
@@ -346,38 +415,79 @@ def _gemini_ai_answer(
         raise RuntimeError("google-genai SDK is not installed on the server.") from exc
 
     sys_prompt = _build_system_prompt(hw, metrics, analysis)
-    client = genai.Client(api_key=api_key)
+    timeout_s = _get_gemini_timeout()
+    max_retries = _get_gemini_max_retries()
+    retry_delay_s = _get_gemini_retry_delay()
+    total_attempts = 1 + max_retries
+
+    if not _GEMINI_SEMAPHORE.acquire(blocking=False):
+        logger.warning(
+            "AI call skipped | provider=gemini gemini_key_configured=true model=%s status=busy error_category=concurrency_limit duration_ms=0",
+            model,
+        )
+        raise RuntimeError("concurrency_limit: too many simultaneous Gemini requests")
+
     try:
-        interaction = client.interactions.create(
-            model=model,
-            system_instruction=sys_prompt,
-            input=question,
-            store=False,
-            timeout=20.0,
-        )
-    except Exception as exc:
-        http_status, category, safe_msg = _classify_gemini_error(exc)
-        logger.warning(
-            "AI call failed | provider=gemini gemini_key_configured=true model=%s status=%s error_category=%s",
-            model,
-            http_status if http_status is not None else "none",
-            category,
-        )
-        raise RuntimeError(f"{category}: {safe_msg}") from exc
+        client = genai.Client(api_key=api_key)
+        last_error: Optional[tuple[Optional[int], str, str]] = None
 
-    reply = (getattr(interaction, "output_text", None) or "").strip()
-    if not reply:
-        logger.warning(
-            "AI call empty | provider=gemini gemini_key_configured=true model=%s status=200 error_category=empty_response",
-            model,
-        )
-        raise RuntimeError("empty_response: Gemini returned no text output")
+        for attempt in range(1, total_attempts + 1):
+            attempt_start = time.monotonic()
+            # Keep the retry timeout bounded so worst-case client wait remains predictable
+            call_timeout = timeout_s if attempt == 1 else min(timeout_s, 30.0)
+            try:
+                interaction = client.interactions.create(
+                    model=model,
+                    system_instruction=sys_prompt,
+                    input=question,
+                    store=False,
+                    timeout=call_timeout,
+                )
+            except Exception as exc:
+                duration_ms = int((time.monotonic() - attempt_start) * 1000)
+                http_status, category, safe_msg = _classify_gemini_error(exc)
+                last_error = (http_status, category, safe_msg)
+                logger.warning(
+                    "AI call failed | provider=gemini gemini_key_configured=true model=%s attempt=%d/%d status=%s error_category=%s duration_ms=%d",
+                    model,
+                    attempt,
+                    total_attempts,
+                    http_status if http_status is not None else "none",
+                    category,
+                    duration_ms,
+                )
+                # Only retry transient network/timeout/5xx errors; never retry auth, invalid model, or quota errors
+                if attempt < total_attempts and category in TRANSIENT_GEMINI_ERRORS:
+                    time.sleep(retry_delay_s)
+                    continue
+                raise RuntimeError(f"{category}: {safe_msg}") from exc
 
-    logger.info(
-        "AI call ok | provider=gemini gemini_key_configured=true model=%s status=200 error_category=none",
-        model,
-    )
-    return {"mode": "external", "provider": "gemini", "model": model, "reply": reply}
+            duration_ms = int((time.monotonic() - attempt_start) * 1000)
+            reply = (getattr(interaction, "output_text", None) or "").strip()
+            if not reply:
+                logger.warning(
+                    "AI call empty | provider=gemini gemini_key_configured=true model=%s attempt=%d/%d status=200 error_category=empty_response duration_ms=%d",
+                    model,
+                    attempt,
+                    total_attempts,
+                    duration_ms,
+                )
+                raise RuntimeError("empty_response: Gemini returned no text output")
+
+            logger.info(
+                "AI call ok | provider=gemini gemini_key_configured=true model=%s attempt=%d/%d status=200 error_category=none duration_ms=%d",
+                model,
+                attempt,
+                total_attempts,
+                duration_ms,
+            )
+            return {"mode": "external", "provider": "gemini", "model": model, "reply": reply}
+
+        if last_error:
+            raise RuntimeError(f"{last_error[1]}: {last_error[2]}")
+        raise RuntimeError("provider_error: Gemini request did not complete")
+    finally:
+        _GEMINI_SEMAPHORE.release()
 
 
 def _external_ai_answer(

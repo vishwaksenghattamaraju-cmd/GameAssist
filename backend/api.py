@@ -427,6 +427,13 @@ def assistant_chat(body: AssistantChatRequest):
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
     ai_cfg = _get_ai_config()
+    logger.info(
+        "Assistant chat request | provider=%s gemini_key_configured=%s model=%s hardware_provided=%s",
+        ai_cfg["provider"],
+        str(ai_cfg["geminiKeyConfigured"]).lower(),
+        ai_cfg["model"],
+        str(body.hardware is not None).lower(),
+    )
 
     if body.hardware:
         hw = _build_hardware_from_spec(body.hardware)

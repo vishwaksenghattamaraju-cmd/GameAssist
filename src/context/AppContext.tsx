@@ -7,6 +7,7 @@ import {
   isDesktopApp,
   loadSavedWebSpec,
   saveWebSpec,
+  WEB_SPEC_STORAGE_KEY,
   type UserHardwareSpec,
 } from '../lib/api';
 import type {
@@ -213,6 +214,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cancelled = true;
     };
   }, [appendHistoryPoint, isDesktop]);
+
+  // Sync saved web PC specs if updated in another browser tab
+  useEffect(() => {
+    if (isDesktop) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== WEB_SPEC_STORAGE_KEY) return;
+      const latest = loadSavedWebSpec();
+      setWebSpec(latest);
+      setHardware(latest ? buildHardwareInfoFromWebSpec(latest) : null);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [isDesktop]);
 
   const saveWebHardwareSpec = useCallback(
     (spec: UserHardwareSpec) => {
