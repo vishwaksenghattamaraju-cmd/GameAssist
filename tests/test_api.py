@@ -132,24 +132,44 @@ class TestWebApiEndpoints:
         assert 15 <= d["score"] <= 100
 
     def test_cors_allowlist_and_rejection(self, client):
+        # Production Vercel origin GET preflight with Content-Type
         r_ok = client.options(
             "/api/health",
             headers={
                 "Origin": "https://gamevoid-seven.vercel.app",
                 "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "Content-Type, Accept",
             },
         )
+        assert r_ok.status_code == 200
         assert r_ok.headers.get("access-control-allow-origin") == "https://gamevoid-seven.vercel.app"
 
+        # Project Vercel preview origin POST preflight with Content-Type: application/json
+        preview_origin = "https://gamevoid-git-main-vishwaksenghattamaraju-cmd.vercel.app"
+        r_preview = client.options(
+            "/api/compatibility/check",
+            headers={
+                "Origin": preview_origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert r_preview.status_code == 200
+        assert r_preview.headers.get("access-control-allow-origin") == preview_origin
+
+        # Localhost dev origin POST preflight
         r_local = client.options(
-            "/api/health",
+            "/api/assistant/chat",
             headers={
                 "Origin": "http://localhost:5173",
                 "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
             },
         )
+        assert r_local.status_code == 200
         assert r_local.headers.get("access-control-allow-origin") == "http://localhost:5173"
 
+        # Reject arbitrary external domain
         r_bad = client.options(
             "/api/health",
             headers={
@@ -158,6 +178,16 @@ class TestWebApiEndpoints:
             },
         )
         assert r_bad.headers.get("access-control-allow-origin") is None
+
+        # Reject unrelated Vercel app
+        r_other_vercel = client.options(
+            "/api/health",
+            headers={
+                "Origin": "https://otherapp.vercel.app",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert r_other_vercel.headers.get("access-control-allow-origin") is None
 
     def test_docs_available(self, client):
         r = client.get("/docs")

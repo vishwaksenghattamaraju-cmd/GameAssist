@@ -161,18 +161,26 @@ async function webFetch<T>(path: string, init?: RequestInit): Promise<T> {
       'Web API URL is not configured. Set VITE_API_BASE_URL in your Vercel environment variables pointing to your Render backend.'
     );
   }
+  const hasBody = init?.body != null;
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+    ...((init?.headers as Record<string, string>) || {}),
+  };
+
   let res: Response;
   try {
     res = await fetch(`${base}${path}`, {
       ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...(init?.headers || {}),
-      },
+      mode: 'cors',
+      credentials: 'omit',
+      headers,
     });
-  } catch {
-    throw new Error(`Unable to reach GameAssist API at ${base}. Verify the backend server is running and CORS is enabled.`);
+  } catch (err) {
+    const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+    throw new Error(
+      `Unable to reach GameAssist API at ${base}${path}${detail}. Check network connectivity, CORS settings, and CSP connect-src.`
+    );
   }
   if (!res.ok) {
     let msg = `API request failed (HTTP ${res.status})`;
@@ -197,8 +205,12 @@ export interface WebHealthResponse {
   liveHardwareMonitoring: boolean;
 }
 
-export function checkWebApiHealth(): Promise<WebHealthResponse> {
-  return webFetch<WebHealthResponse>('/api/health');
+export async function checkWebApiHealth(): Promise<WebHealthResponse> {
+  const data = await webFetch<WebHealthResponse>('/api/health');
+  if (!data || data.status !== 'ok') {
+    throw new Error('GameAssist API health check returned an unexpected status.');
+  }
+  return data;
 }
 
 const WEB_DEFAULT_SETTINGS: AppSettings = {

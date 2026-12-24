@@ -68,6 +68,9 @@ fs.rmSync(tmpDir, { recursive: true, force: true });
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf-8');
 assert.ok(html.includes("worker-src 'self'"));
 assert.ok(html.includes("media-src 'self'"));
+assert.ok(html.includes('https://gameassist-api.onrender.com'));
+assert.ok(html.includes('http://localhost:8000'));
+assert.ok(!html.includes('connect-src *'));
 assert.ok(html.includes('manifest.webmanifest'));
 
 const mainCjs = fs.readFileSync(path.join(root, 'electron', 'main.cjs'), 'utf-8');

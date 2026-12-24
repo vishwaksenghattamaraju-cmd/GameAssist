@@ -11,6 +11,7 @@ Start from repo root:
 from __future__ import annotations
 
 import os
+import re
 import time
 from collections import defaultdict, deque
 from typing import Any, Deque, Dict, List, Literal, Optional
@@ -43,6 +44,9 @@ DEFAULT_ALLOWED_ORIGINS = [
     "http://127.0.0.1:4173",
 ]
 
+# Scoped strictly to this project's Vercel preview deployments (never arbitrary origins or wildcards)
+DEFAULT_VERCEL_PREVIEW_REGEX = r"^https://gamevoid(?:-[a-z0-9-]+)?\.vercel\.app$"
+
 
 def _get_allowed_origins() -> List[str]:
     extra = os.getenv("GAMEASSIST_CORS_ORIGINS", "")
@@ -52,6 +56,20 @@ def _get_allowed_origins() -> List[str]:
         if cleaned and cleaned != "*" and cleaned not in origins:
             origins.append(cleaned)
     return origins
+
+
+def _get_allowed_origin_regex() -> Optional[str]:
+    custom = os.getenv("GAMEASSIST_CORS_ORIGIN_REGEX", "").strip()
+    if custom:
+        # Reject overly permissive wildcard patterns
+        if custom in (".*", "^.*$", ".+", "^.+$", "*"):
+            return DEFAULT_VERCEL_PREVIEW_REGEX
+        try:
+            re.compile(custom)
+            return custom
+        except re.error:
+            return DEFAULT_VERCEL_PREVIEW_REGEX
+    return DEFAULT_VERCEL_PREVIEW_REGEX
 
 
 def _get_ai_config() -> Dict[str, Any]:
@@ -82,6 +100,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_get_allowed_origins(),
+    allow_origin_regex=_get_allowed_origin_regex(),
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "Accept"],
