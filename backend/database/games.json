@@ -1,0 +1,731 @@
+{
+  "schemaVersion": "1.0.0",
+  "description": "GameAssist expandable local PC game system requirements database. Add new game objects to the 'games' array without changing application code.",
+  "games": [
+    {
+      "id": "minecraft-java",
+      "title": "Minecraft: Java Edition",
+      "genre": "Sandbox",
+      "releaseYear": 2011,
+      "developer": "Mojang Studios",
+      "accent": "#4ade80",
+      "minimum": {
+        "cpu": "Intel Core i3-3210 / AMD A8-7600",
+        "cpuScore": 18,
+        "gpu": "Intel HD Graphics 4000 / AMD Radeon R5",
+        "gpuScore": 10,
+        "vramMB": 512,
+        "ramGB": 4,
+        "storageGB": 4,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-4690 / AMD A10-7800",
+        "cpuScore": 30,
+        "gpu": "NVIDIA GeForce 700 Series / AMD Radeon Rx 200",
+        "gpuScore": 22,
+        "vramMB": 2048,
+        "ramGB": 8,
+        "storageGB": 8,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Mods and shader packs significantly increase CPU, RAM, and GPU demand."
+    },
+    {
+      "id": "valorant",
+      "title": "VALORANT",
+      "genre": "Tactical FPS",
+      "releaseYear": 2020,
+      "developer": "Riot Games",
+      "accent": "#f43f5e",
+      "minimum": {
+        "cpu": "Intel Core 2 Duo E8400 / AMD Athlon 200GE",
+        "cpuScore": 18,
+        "gpu": "Intel HD 4000 / Radeon R5 200",
+        "gpuScore": 10,
+        "vramMB": 1024,
+        "ramGB": 4,
+        "storageGB": 45,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i3-4150 / AMD Ryzen 3 1200",
+        "cpuScore": 34,
+        "gpu": "NVIDIA GeForce GT 730 / Radeon R7 240",
+        "gpuScore": 20,
+        "vramMB": 1024,
+        "ramGB": 8,
+        "storageGB": 45,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Highly optimized for esports; scales strongly with single-core CPU speed for high FPS."
+    },
+    {
+      "id": "league-of-legends",
+      "title": "League of Legends",
+      "genre": "MOBA",
+      "releaseYear": 2009,
+      "developer": "Riot Games",
+      "accent": "#38bdf8",
+      "minimum": {
+        "cpu": "Intel Core i3-530 / AMD A6-3650",
+        "cpuScore": 16,
+        "gpu": "NVIDIA GeForce 9600GT / Intel HD 4600",
+        "gpuScore": 10,
+        "vramMB": 1024,
+        "ramGB": 4,
+        "storageGB": 20,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-3300 / AMD Ryzen 3 1200",
+        "cpuScore": 32,
+        "gpu": "NVIDIA GeForce 560 / AMD Radeon HD 6950",
+        "gpuScore": 20,
+        "vramMB": 2048,
+        "ramGB": 8,
+        "storageGB": 20,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Runs smoothly on most integrated GPUs at 1080p medium settings."
+    },
+    {
+      "id": "cs2",
+      "title": "Counter-Strike 2",
+      "genre": "Tactical FPS",
+      "releaseYear": 2023,
+      "developer": "Valve",
+      "accent": "#f59e0b",
+      "minimum": {
+        "cpu": "Intel Core i5-750 (4 threads) / AMD equivalent",
+        "cpuScore": 34,
+        "gpu": "1 GB DX11-compatible GPU (GTX 650 / Radeon HD 7750)",
+        "gpuScore": 26,
+        "vramMB": 1024,
+        "ramGB": 8,
+        "storageGB": 85,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-9600K / AMD Ryzen 5 3600",
+        "cpuScore": 54,
+        "gpu": "NVIDIA GTX 1060 / AMD RX 580",
+        "gpuScore": 49,
+        "vramMB": 4096,
+        "ramGB": 16,
+        "storageGB": 85,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Source 2 is noticeably heavier on GPU and VRAM than CS:GO was."
+    },
+    {
+      "id": "dota-2",
+      "title": "Dota 2",
+      "genre": "MOBA",
+      "releaseYear": 2013,
+      "developer": "Valve",
+      "accent": "#ef4444",
+      "minimum": {
+        "cpu": "Dual core 2.8 GHz",
+        "cpuScore": 22,
+        "gpu": "NVIDIA GeForce 8600/9600GT / AMD Radeon HD 2600/3600",
+        "gpuScore": 14,
+        "vramMB": 1024,
+        "ramGB": 4,
+        "storageGB": 60,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-6500 / AMD Ryzen 3 1200",
+        "cpuScore": 38,
+        "gpu": "NVIDIA GeForce GTX 960 / AMD RX 460",
+        "gpuScore": 34,
+        "vramMB": 2048,
+        "ramGB": 8,
+        "storageGB": 60,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Heavy team fights favor stronger single-core CPU performance."
+    },
+    {
+      "id": "stardew-valley",
+      "title": "Stardew Valley",
+      "genre": "Simulation / RPG",
+      "releaseYear": 2016,
+      "developer": "ConcernedApe",
+      "accent": "#84cc16",
+      "minimum": {
+        "cpu": "2 GHz Dual Core",
+        "cpuScore": 12,
+        "gpu": "256 MB Shader Model 3.0+ GPU",
+        "gpuScore": 8,
+        "vramMB": 256,
+        "ramGB": 2,
+        "storageGB": 1,
+        "os": "Windows 10"
+      },
+      "recommended": {
+        "cpu": "Intel Core i3 / AMD Ryzen 3",
+        "cpuScore": 20,
+        "gpu": "Intel HD 4000 or better",
+        "gpuScore": 12,
+        "vramMB": 512,
+        "ramGB": 4,
+        "storageGB": 2,
+        "os": "Windows 10/11"
+      },
+      "notes": "Lightweight 2D game; runs comfortably on almost any Windows PC."
+    },
+    {
+      "id": "terraria",
+      "title": "Terraria",
+      "genre": "Sandbox / Adventure",
+      "releaseYear": 2011,
+      "developer": "Re-Logic",
+      "accent": "#22c55e",
+      "minimum": {
+        "cpu": "2.0 GHz Dual Core",
+        "cpuScore": 12,
+        "gpu": "128 MB Shader Model 2.0+ GPU",
+        "gpuScore": 8,
+        "vramMB": 256,
+        "ramGB": 2.5,
+        "storageGB": 1,
+        "os": "Windows 10"
+      },
+      "recommended": {
+        "cpu": "3.0 GHz Dual Core",
+        "cpuScore": 22,
+        "gpu": "256 MB Shader Model 2.0+ GPU",
+        "gpuScore": 12,
+        "vramMB": 512,
+        "ramGB": 4,
+        "storageGB": 2,
+        "os": "Windows 10/11"
+      },
+      "notes": "Large modded worlds (tModLoader) benefit from 8 GB+ RAM."
+    },
+    {
+      "id": "gta-v",
+      "title": "Grand Theft Auto V",
+      "genre": "Open-World Action",
+      "releaseYear": 2015,
+      "developer": "Rockstar North",
+      "accent": "#10b981",
+      "minimum": {
+        "cpu": "Intel Core 2 Quad Q6600 / AMD Phenom 9850",
+        "cpuScore": 28,
+        "gpu": "NVIDIA 9800 GT 1GB / AMD HD 4870 1GB",
+        "gpuScore": 20,
+        "vramMB": 1024,
+        "ramGB": 4,
+        "storageGB": 110,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-3470 / AMD X8 FX-8350",
+        "cpuScore": 42,
+        "gpu": "NVIDIA GTX 660 2GB / AMD HD 7870 2GB",
+        "gpuScore": 36,
+        "vramMB": 2048,
+        "ramGB": 8,
+        "storageGB": 110,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Playable on lower-end GPUs at 720p low; Online mode and Enhanced Edition demand more RAM and VRAM."
+    },
+    {
+      "id": "rocket-league",
+      "title": "Rocket League",
+      "genre": "Sports / Action",
+      "releaseYear": 2015,
+      "developer": "Psyonix",
+      "accent": "#0ea5e9",
+      "minimum": {
+        "cpu": "Intel Core i3-4130 / AMD FX-4350",
+        "cpuScore": 26,
+        "gpu": "NVIDIA GeForce 760 / AMD Radeon R7 260X",
+        "gpuScore": 24,
+        "vramMB": 2048,
+        "ramGB": 4,
+        "storageGB": 35,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-7500 / AMD Ryzen 3 1200",
+        "cpuScore": 40,
+        "gpu": "NVIDIA GTX 1060 / AMD RX 470",
+        "gpuScore": 42,
+        "vramMB": 4096,
+        "ramGB": 8,
+        "storageGB": 35,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Lowering render quality and disabling AA makes it very playable on modest hardware."
+    },
+    {
+      "id": "fortnite",
+      "title": "Fortnite",
+      "genre": "Battle Royale",
+      "releaseYear": 2017,
+      "developer": "Epic Games",
+      "accent": "#a855f7",
+      "minimum": {
+        "cpu": "Intel Core i3-3225 3.3 GHz",
+        "cpuScore": 24,
+        "gpu": "Intel HD 4000 / AMD Radeon Vega 8",
+        "gpuScore": 14,
+        "vramMB": 1024,
+        "ramGB": 8,
+        "storageGB": 70,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-7300U / AMD Ryzen 3 3300U",
+        "cpuScore": 42,
+        "gpu": "NVIDIA GTX 960 / AMD R9 280",
+        "gpuScore": 38,
+        "vramMB": 2048,
+        "ramGB": 16,
+        "storageGB": 70,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Performance Mode runs on older GPUs, while Unreal Engine 5 Nanite/Lumen requires a modern RTX/RX GPU."
+    },
+    {
+      "id": "overwatch-2",
+      "title": "Overwatch 2",
+      "genre": "Hero Shooter",
+      "releaseYear": 2022,
+      "developer": "Blizzard Entertainment",
+      "accent": "#f97316",
+      "minimum": {
+        "cpu": "Intel Core i3 / AMD Phenom X3 8650",
+        "cpuScore": 28,
+        "gpu": "NVIDIA GTX 600 / AMD Radeon HD 7000",
+        "gpuScore": 24,
+        "vramMB": 2048,
+        "ramGB": 6,
+        "storageGB": 50,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i7-6700 / AMD Ryzen 5",
+        "cpuScore": 48,
+        "gpu": "NVIDIA GTX 1060 / AMD R9 380",
+        "gpuScore": 48,
+        "vramMB": 4096,
+        "ramGB": 8,
+        "storageGB": 50,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Well optimized with dynamic render scaling options."
+    },
+    {
+      "id": "apex-legends",
+      "title": "Apex Legends",
+      "genre": "Battle Royale FPS",
+      "releaseYear": 2019,
+      "developer": "Respawn Entertainment",
+      "accent": "#e11d48",
+      "minimum": {
+        "cpu": "Intel Core i3-6300 / AMD FX-4350",
+        "cpuScore": 32,
+        "gpu": "NVIDIA GT 640 / AMD Radeon HD 7730",
+        "gpuScore": 28,
+        "vramMB": 2048,
+        "ramGB": 6,
+        "storageGB": 75,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-3570K / AMD Ryzen 5 1600",
+        "cpuScore": 48,
+        "gpu": "NVIDIA GTX 970 / AMD Radeon R9 290",
+        "gpuScore": 48,
+        "vramMB": 4096,
+        "ramGB": 8,
+        "storageGB": 75,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "16 GB RAM recommended for smooth multitasking and fewer stutters in large maps."
+    },
+    {
+      "id": "rainbow-six-siege",
+      "title": "Tom Clancy's Rainbow Six Siege",
+      "genre": "Tactical FPS",
+      "releaseYear": 2015,
+      "developer": "Ubisoft Montreal",
+      "accent": "#64748b",
+      "minimum": {
+        "cpu": "Intel Core i3-560 / AMD Phenom II X4 945",
+        "cpuScore": 28,
+        "gpu": "NVIDIA GTX 460 / AMD Radeon HD 5870",
+        "gpuScore": 24,
+        "vramMB": 1024,
+        "ramGB": 6,
+        "storageGB": 65,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-2500K / AMD FX-8120",
+        "cpuScore": 42,
+        "gpu": "NVIDIA GTX 670 / AMD Radeon HD 7970",
+        "gpuScore": 40,
+        "vramMB": 2048,
+        "ramGB": 8,
+        "storageGB": 65,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "TAA render scaling provides strong FPS gains on modest GPUs."
+    },
+    {
+      "id": "pubg",
+      "title": "PUBG: BATTLEGROUNDS",
+      "genre": "Battle Royale",
+      "releaseYear": 2017,
+      "developer": "KRAFTON",
+      "accent": "#eab308",
+      "minimum": {
+        "cpu": "Intel Core i5-4430 / AMD FX-6300",
+        "cpuScore": 34,
+        "gpu": "NVIDIA GTX 960 / AMD Radeon R7 370",
+        "gpuScore": 34,
+        "vramMB": 2048,
+        "ramGB": 8,
+        "storageGB": 45,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-6600K / AMD Ryzen 5 1600",
+        "cpuScore": 50,
+        "gpu": "NVIDIA GTX 1060 3GB / AMD RX 580",
+        "gpuScore": 49,
+        "vramMB": 4096,
+        "ramGB": 16,
+        "storageGB": 45,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Demanding on both CPU and memory bandwidth during large firefights."
+    },
+    {
+      "id": "genshin-impact",
+      "title": "Genshin Impact",
+      "genre": "Action RPG",
+      "releaseYear": 2020,
+      "developer": "HoYoverse",
+      "accent": "#38bdf8",
+      "minimum": {
+        "cpu": "Intel Core i5-4460 / AMD equivalent",
+        "cpuScore": 34,
+        "gpu": "NVIDIA GT 1030 / AMD RX 550",
+        "gpuScore": 28,
+        "vramMB": 2048,
+        "ramGB": 8,
+        "storageGB": 90,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i7-6700 / AMD Ryzen 5 2600",
+        "cpuScore": 50,
+        "gpu": "NVIDIA GTX 1060 6GB / AMD RX 580",
+        "gpuScore": 50,
+        "vramMB": 6144,
+        "ramGB": 16,
+        "storageGB": 90,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Storage requirement grows regularly with major version updates."
+    },
+    {
+      "id": "the-witcher-3",
+      "title": "The Witcher 3: Wild Hunt",
+      "genre": "Action RPG",
+      "releaseYear": 2015,
+      "developer": "CD PROJEKT RED",
+      "accent": "#b91c1c",
+      "minimum": {
+        "cpu": "Intel Core i5-2500K / AMD A10-5800K",
+        "cpuScore": 34,
+        "gpu": "NVIDIA GTX 660 / AMD Radeon HD 7870",
+        "gpuScore": 34,
+        "vramMB": 2048,
+        "ramGB": 6,
+        "storageGB": 55,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-7400 / AMD Ryzen 5 1600",
+        "cpuScore": 52,
+        "gpu": "NVIDIA GTX 1070 / AMD RX 480",
+        "gpuScore": 56,
+        "vramMB": 6144,
+        "ramGB": 8,
+        "storageGB": 55,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Next-gen DX12 ray-tracing mode requires a significantly stronger RTX/RX GPU."
+    },
+    {
+      "id": "rdr2",
+      "title": "Red Dead Redemption 2",
+      "genre": "Open-World Action",
+      "releaseYear": 2019,
+      "developer": "Rockstar Games",
+      "accent": "#dc2626",
+      "minimum": {
+        "cpu": "Intel Core i5-2500K / AMD FX-6300",
+        "cpuScore": 38,
+        "gpu": "NVIDIA GTX 770 2GB / AMD R9 280 3GB",
+        "gpuScore": 38,
+        "vramMB": 2048,
+        "ramGB": 8,
+        "storageGB": 150,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i7-4770K / AMD Ryzen 5 1500X",
+        "cpuScore": 52,
+        "gpu": "NVIDIA GTX 1060 6GB / AMD RX 480 4GB",
+        "gpuScore": 52,
+        "vramMB": 6144,
+        "ramGB": 12,
+        "storageGB": 150,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Very GPU- and storage-intensive; SSD strongly improves asset streaming."
+    },
+    {
+      "id": "elden-ring",
+      "title": "Elden Ring",
+      "genre": "Action RPG",
+      "releaseYear": 2022,
+      "developer": "FromSoftware",
+      "accent": "#d97706",
+      "minimum": {
+        "cpu": "Intel Core i5-8400 / AMD Ryzen 3 3300X",
+        "cpuScore": 48,
+        "gpu": "NVIDIA GTX 1060 3GB / AMD RX 580 4GB",
+        "gpuScore": 48,
+        "vramMB": 3072,
+        "ramGB": 12,
+        "storageGB": 60,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i7-8700K / AMD Ryzen 5 3600X",
+        "cpuScore": 60,
+        "gpu": "NVIDIA GTX 1070 8GB / AMD RX Vega 56",
+        "gpuScore": 60,
+        "vramMB": 8192,
+        "ramGB": 16,
+        "storageGB": 60,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Locked 60 FPS cap on PC; Shadow of the Erdtree DLC benefits from fast NVMe storage."
+    },
+    {
+      "id": "cyberpunk-2077",
+      "title": "Cyberpunk 2077",
+      "genre": "Open-World RPG",
+      "releaseYear": 2020,
+      "developer": "CD PROJEKT RED",
+      "accent": "#facc15",
+      "minimum": {
+        "cpu": "Intel Core i7-6700 / AMD Ryzen 5 1600",
+        "cpuScore": 50,
+        "gpu": "NVIDIA GTX 1060 6GB / AMD RX 580 8GB",
+        "gpuScore": 52,
+        "vramMB": 6144,
+        "ramGB": 12,
+        "storageGB": 70,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i7-12700 / AMD Ryzen 7 7800X3D",
+        "cpuScore": 76,
+        "gpu": "NVIDIA RTX 2060 Super / AMD RX 5700 XT",
+        "gpuScore": 68,
+        "vramMB": 8192,
+        "ramGB": 16,
+        "storageGB": 70,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "SSD is officially required since Update 2.0. Upscaling (DLSS/FSR/XeSS) strongly recommended."
+    },
+    {
+      "id": "forza-horizon-5",
+      "title": "Forza Horizon 5",
+      "genre": "Racing",
+      "releaseYear": 2021,
+      "developer": "Playground Games",
+      "accent": "#ec4899",
+      "minimum": {
+        "cpu": "Intel Core i5-4460 / AMD Ryzen 3 1200",
+        "cpuScore": 38,
+        "gpu": "NVIDIA GTX 970 / AMD RX 470",
+        "gpuScore": 44,
+        "vramMB": 4096,
+        "ramGB": 8,
+        "storageGB": 110,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-8400 / AMD Ryzen 5 1500X",
+        "cpuScore": 54,
+        "gpu": "NVIDIA GTX 1070 / AMD RX 590",
+        "gpuScore": 58,
+        "vramMB": 8192,
+        "ramGB": 16,
+        "storageGB": 110,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "High texture settings easily exceed 6 GB VRAM at 1080p/1440p."
+    },
+    {
+      "id": "baldurs-gate-3",
+      "title": "Baldur's Gate 3",
+      "genre": "CRPG",
+      "releaseYear": 2023,
+      "developer": "Larian Studios",
+      "accent": "#a16207",
+      "minimum": {
+        "cpu": "Intel Core i5-4690 / AMD FX-8350",
+        "cpuScore": 40,
+        "gpu": "NVIDIA GTX 970 / AMD RX 480",
+        "gpuScore": 44,
+        "vramMB": 4096,
+        "ramGB": 8,
+        "storageGB": 150,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i7-8700K / AMD Ryzen 5 3600",
+        "cpuScore": 60,
+        "gpu": "NVIDIA RTX 2060 Super / AMD RX 5700 XT",
+        "gpuScore": 66,
+        "vramMB": 8192,
+        "ramGB": 16,
+        "storageGB": 150,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Act 3 city areas are heavily CPU-bound; SSD is strongly recommended."
+    },
+    {
+      "id": "hogwarts-legacy",
+      "title": "Hogwarts Legacy",
+      "genre": "Action RPG",
+      "releaseYear": 2023,
+      "developer": "Avalanche Software",
+      "accent": "#6366f1",
+      "minimum": {
+        "cpu": "Intel Core i5-6600 / AMD Ryzen 5 1400",
+        "cpuScore": 46,
+        "gpu": "NVIDIA GTX 960 4GB / AMD RX 470 4GB",
+        "gpuScore": 42,
+        "vramMB": 4096,
+        "ramGB": 16,
+        "storageGB": 85,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i7-8700 / AMD Ryzen 5 3600",
+        "cpuScore": 60,
+        "gpu": "NVIDIA GTX 1080 Ti / AMD RX 5700 XT",
+        "gpuScore": 68,
+        "vramMB": 8192,
+        "ramGB": 16,
+        "storageGB": 85,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Known for high RAM and VRAM consumption; 16 GB RAM is the practical baseline."
+    },
+    {
+      "id": "cod-warzone",
+      "title": "Call of Duty: Warzone",
+      "genre": "Battle Royale FPS",
+      "releaseYear": 2022,
+      "developer": "Infinity Ward / Raven",
+      "accent": "#22d3ee",
+      "minimum": {
+        "cpu": "Intel Core i5-6600 / AMD Ryzen 5 1400",
+        "cpuScore": 46,
+        "gpu": "NVIDIA GTX 960 / AMD RX 470",
+        "gpuScore": 44,
+        "vramMB": 2048,
+        "ramGB": 8,
+        "storageGB": 125,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i7-6700K / AMD Ryzen 5 1600X",
+        "cpuScore": 58,
+        "gpu": "NVIDIA GTX 1060 / AMD RX 580",
+        "gpuScore": 54,
+        "vramMB": 4096,
+        "ramGB": 12,
+        "storageGB": 125,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Requires substantial free storage for shaders and frequent seasonal patches."
+    },
+    {
+      "id": "helldivers-2",
+      "title": "Helldivers 2",
+      "genre": "Co-op Shooter",
+      "releaseYear": 2024,
+      "developer": "Arrowhead Game Studios",
+      "accent": "#fbbf24",
+      "minimum": {
+        "cpu": "Intel Core i7-4790K / AMD Ryzen 5 1500X",
+        "cpuScore": 48,
+        "gpu": "NVIDIA GTX 1050 Ti / AMD RX 470",
+        "gpuScore": 43,
+        "vramMB": 4096,
+        "ramGB": 8,
+        "storageGB": 100,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i7-9700K / AMD Ryzen 7 3700X",
+        "cpuScore": 66,
+        "gpu": "NVIDIA RTX 2060 / AMD RX 6600 XT",
+        "gpuScore": 66,
+        "vramMB": 6144,
+        "ramGB": 16,
+        "storageGB": 100,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "High enemy counts place heavy load on both CPU and GPU simultaneously."
+    },
+    {
+      "id": "starfield",
+      "title": "Starfield",
+      "genre": "Sci-Fi RPG",
+      "releaseYear": 2023,
+      "developer": "Bethesda Game Studios",
+      "accent": "#60a5fa",
+      "minimum": {
+        "cpu": "Intel Core i7-6800K / AMD Ryzen 5 2600X",
+        "cpuScore": 54,
+        "gpu": "NVIDIA GTX 1070 Ti / AMD RX 5700",
+        "gpuScore": 62,
+        "vramMB": 8192,
+        "ramGB": 16,
+        "storageGB": 125,
+        "os": "Windows 10 64-bit"
+      },
+      "recommended": {
+        "cpu": "Intel Core i5-10600K / AMD Ryzen 5 3600X",
+        "cpuScore": 64,
+        "gpu": "NVIDIA RTX 2080 / AMD RX 6800 XT",
+        "gpuScore": 78,
+        "vramMB": 8192,
+        "ramGB": 16,
+        "storageGB": 125,
+        "os": "Windows 10/11 64-bit"
+      },
+      "notes": "Requires an SSD for reliable loading and audio/texture streaming."
+    }
+  ]
+}

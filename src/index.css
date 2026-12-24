@@ -1,0 +1,119 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Theme accent CSS variables (RGB channels so Tailwind opacity modifiers work) */
+:root,
+[data-theme='green'] {
+  --accent-rgb: 16 185 129;       /* emerald-500 */
+  --accent-soft-rgb: 74 222 128;  /* green-400 */
+  --accent-alt-rgb: 6 182 212;    /* cyan-500 */
+}
+
+[data-theme='blue'] {
+  --accent-rgb: 56 189 248;       /* sky-400 */
+  --accent-soft-rgb: 125 211 252; /* sky-300 */
+  --accent-alt-rgb: 99 102 241;   /* indigo-500 */
+}
+
+[data-theme='purple'] {
+  --accent-rgb: 168 85 247;       /* purple-500 */
+  --accent-soft-rgb: 192 132 252; /* purple-400 */
+  --accent-alt-rgb: 236 72 153;   /* pink-500 */
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    background-color: #07090e;
+    color: #e2e8f0;
+    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+
+  /* Custom sleek scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #0b0e16;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #232c42;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(var(--accent-rgb) / 0.55);
+  }
+}
+
+@layer components {
+  .ga-card {
+    @apply bg-obsidian-900/60 border border-white/10 rounded-2xl p-5 shadow-panel backdrop-blur-md transition-colors duration-200;
+  }
+  .ga-card-hover {
+    @apply ga-card hover:border-accent/45 hover:bg-obsidian-850/70;
+  }
+  .ga-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-accent text-obsidian-950 font-semibold text-sm transition-all duration-150 hover:bg-accent-soft hover:shadow-glow disabled:opacity-45 disabled:cursor-not-allowed;
+  }
+  .ga-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-obsidian-750 text-slate-200 border border-obsidian-600/80 font-medium text-sm transition-all duration-150 hover:border-accent/50 hover:text-white disabled:opacity-45 disabled:cursor-not-allowed;
+  }
+  .ga-btn-danger {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-rose-500/15 text-rose-300 border border-rose-500/40 font-medium text-sm transition-all duration-150 hover:bg-rose-500/25 hover:text-rose-100 disabled:opacity-45 disabled:cursor-not-allowed;
+  }
+  .ga-input {
+    @apply w-full rounded-xl bg-obsidian-900 border border-obsidian-700 px-3.5 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-accent/60 focus:ring-2 focus:ring-accent/15 transition;
+  }
+  .ga-badge {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-wide uppercase;
+  }
+}
+
+/* Blurred animated background video layer (blur applies ONLY to the video) */
+.background-video {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(6px) brightness(0.45) contrast(0.92);
+  transform: scale(1.06);
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform;
+}
+
+.background-overlay {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(5, 8, 15, 0.45);
+  z-index: 1;
+  pointer-events: none;
+  transition: background-color 250ms ease;
+}
+
+.main-content {
+  position: relative;
+  z-index: 2;
+}
+
+/* Subtle tactical grid backdrop layered softly over the background video */
+.bg-gaming-grid {
+  background-image:
+    radial-gradient(circle at 18% 0%, rgb(var(--accent-rgb) / 0.09), transparent 42%),
+    radial-gradient(circle at 85% 10%, rgb(var(--accent-alt-rgb) / 0.08), transparent 40%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: auto, auto, 44px 44px, 44px 44px;
+}
+
+.font-display-gaming {
+  font-family: 'Rajdhani', 'Segoe UI Semibold', 'Segoe UI', system-ui, sans-serif;
+  letter-spacing: 0.04em;
+}

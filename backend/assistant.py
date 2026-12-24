@@ -1,0 +1,337 @@
+"""Built-in Smart Gaming Assistant using live system data and local rules.
+
+Works completely offline with zero external API keys. Optionally supports an
+OpenAI-compatible HTTPS API when the user enables it and provides credentials.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import urllib.error
+import urllib.request
+from typing import Any, Dict, List, Optional
+
+from compatibility import check_all_games, check_single_game, load_games
+
+
+def _fmt_gb(b: Optional[float]) -> str:
+    if b is None:
+        return "Unavailable"
+    return f"{b / (1024 ** 3):.1f} GB"
+
+
+def _build_system_summary(hw: Dict[str, Any], metrics: Dict[str, Any]) -> str:
+    cpu = hw.get("cpu") or {}
+    gpu = hw.get("primaryGpu") or {}
+    mem = metrics.get("memory") or {}
+    cpu_util = (metrics.get("cpu", {}).get("utilization") or {}).get("value")
+    gpu_util = (metrics.get("gpu") or {}).get("utilization", {}).get("value")
+    cpu_temp = (metrics.get("cpu", {}).get("temperature") or {}).get("value")
+    gpu_temp = (metrics.get("gpu") or {}).get("temperature", {}).get("value")
+    return (
+        f"CPU: {cpu.get('name', 'Unknown')} ({cpu.get('cores', '?')}C/{cpu.get('threads', '?')}T, "
+        f"tier {cpu.get('tier', {}).get('score', '?')}/100, load {cpu_util if cpu_util is not None else 'N/A'}%, "
+        f"temp {f'{cpu_temp}°C' if cpu_temp is not None else 'Unavailable'})\n"
+        f"GPU: {gpu.get('name', 'Unknown')} ({gpu.get('type', '?')}, VRAM {gpu.get('vramMB', 'Unknown')} MB, "
+        f"tier {gpu.get('tier', {}).get('score', '?')}/100, load {gpu_util if gpu_util is not None else 'N/A'}%, "
+        f"temp {f'{gpu_temp}°C' if gpu_temp is not None else 'Unavailable'})\n"
+        f"RAM: {_fmt_gb(mem.get('usedBytes'))} used / {_fmt_gb(mem.get('totalBytes'))} total "
+        f"({mem.get('percent', '?')}%, {_fmt_gb(mem.get('availableBytes'))} available)\n"
+        f"Storage free: {_fmt_gb((metrics.get('storage') or {}).get('freeBytes'))}\n"
+        f"OS: {(hw.get('os') or {}).get('name', 'Windows')}"
+    )
+
+
+def _local_answer(
+    question: str,
+    hw: Dict[str, Any],
+    metrics: Dict[str, Any],
+    processes: List[Dict[str, Any]],
+    analysis: Dict[str, Any],
+) -> Dict[str, Any]:
+    q = (question or "").strip()
+    low = q.lower()
+
+    cpu = hw.get("cpu") or {}
+    gpu = hw.get("primaryGpu") or {}
+    mem = metrics.get("memory") or {}
+    cpu_util = (metrics.get("cpu", {}).get("utilization") or {}).get("value")
+    cpu_temp = (metrics.get("cpu", {}).get("temperature") or {}).get("value")
+    cpu_clk = (metrics.get("cpu", {}).get("clockMHz") or {}).get("value")
+    gpu_snap = metrics.get("gpu") or {}
+    gpu_util = (gpu_snap.get("utilization") or {}).get("value")
+    gpu_temp = (gpu_snap.get("temperature") or {}).get("value")
+    vram_used = (gpu_snap.get("vramUsedMB") or {}).get("value")
+    vram_total = gpu_snap.get("vramTotalMB") or gpu.get("vramMB")
+
+    # 1. Check if the user asks about a specific game ("Can my PC run X?")
+    games = load_games()
+    matched_game = None
+    # Common aliases
+    aliases = {
+        "gta 5": "gta-v",
+        "gta v": "gta-v",
+        "gtav": "gta-v",
+        "grand theft auto": "gta-v",
+        "csgo": "cs2",
+        "cs 2": "cs2",
+        "counter strike": "cs2",
+        "lol": "league-of-legends",
+        "witcher": "the-witcher-3",
+        "red dead": "rdr2",
+        "rdr 2": "rdr2",
+        "bg3": "baldurs-gate-3",
+        "warzone": "cod-warzone",
+        "call of duty": "cod-warzone",
+        "minecraft": "minecraft-java",
+        "r6": "rainbow-six-siege",
+        "siege": "rainbow-six-siege",
+        "forza": "forza-horizon-5",
+        "hogwarts": "hogwarts-legacy",
+        "cyberpunk": "cyberpunk-2077",
+        "genshin": "genshin-impact",
+        "ow2": "overwatch-2",
+        "overwatch": "overwatch-2",
+        "apex": "apex-legends",
+        "helldivers": "helldivers-2",
+    }
+    for alias, gid in aliases.items():
+        if re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", low):
+            matched_game = check_single_game(gid, hw)
+            break
+    if not matched_game:
+        for g in games:
+            title_low = g["title"].lower()
+            id_low = g["id"].replace("-", " ")
+            if re.search(rf"(?<![a-z0-9]){re.escape(title_low)}(?![a-z0-9])", low) or re.search(
+                rf"(?<![a-z0-9]){re.escape(id_low)}(?![a-z0-9])", low
+            ):
+                matched_game = check_single_game(g["id"], hw)
+                break
+
+    if matched_game:
+        g = matched_game["game"]
+        lines = [
+            f"**{g['title']} — {matched_game['verdict']}**",
+            "",
+            matched_game["summary"],
+            "",
+            "**Hardware Breakdown:**",
+        ]
+        for c in matched_game["checks"]:
+            icon = "✅" if c["status"] == "recommended" else ("⚠️" if c["status"] == "minimum" else "❌")
+            lines.append(f"- {icon} **{c['component']}**: {c['yours']} (Min: {c['minimum']} | Rec: {c['recommended']})")
+        if g.get("notes"):
+            lines.extend(["", f"**Tip:** {g['notes']}"])
+        return {"mode": "local", "reply": "\n".join(lines), "referencedGameId": g["id"]}
+
+    # 2. Which games are suitable for my PC?
+    if any(k in low for k in ("which games", "what games", "suitable", "recommend game", "games can i run", "best games")):
+        results = check_all_games(hw)
+        rec = [r["game"]["title"] for r in results if r["verdictCode"] == "recommended"]
+        mn = [r["game"]["title"] for r in results if r["verdictCode"] == "minimum"]
+        lines = [
+            f"Based on your **{cpu.get('name', 'CPU')}**, **{gpu.get('name', 'GPU')}**, and **{_fmt_gb(mem.get('totalBytes'))} RAM**:",
+            "",
+        ]
+        if rec:
+            lines.append(f"**Meets Recommended ({len(rec)}):** " + ", ".join(rec[:10]) + (f" (+{len(rec)-10} more)" if len(rec) > 10 else ""))
+        if mn:
+            lines.append(f"**Meets Minimum ({len(mn)}):** " + ", ".join(mn[:8]) + (f" (+{len(mn)-8} more)" if len(mn) > 8 else ""))
+        if not rec and not mn:
+            lines.append("Your current GPU/CPU falls below most modern AAA minimums. Lightweight indie and 2D games will run best.")
+        lines.extend(["", "Open **Game Compatibility** in the sidebar to inspect every requirement side by side."])
+        return {"mode": "local", "reply": "\n".join(lines)}
+
+    # 3. GPU performance question
+    if "gpu" in low and any(k in low for k in ("normal", "performing", "good", "hot", "usage", "temp", "vram")):
+        lines = [
+            f"**GPU Status: {gpu.get('name', 'Unknown')} ({gpu.get('type', 'GPU')})**",
+            f"- **Utilization:** {f'{gpu_util:.1f}%' if gpu_util is not None else 'Unavailable'}",
+            f"- **VRAM:** {f'{int(vram_used)} / {int(vram_total)} MB' if vram_used is not None and vram_total else (f'{int(vram_total)} MB reported' if vram_total else 'Unavailable')}",
+            f"- **Temperature:** {f'{gpu_temp:.0f}°C' if gpu_temp is not None else 'Unavailable (not exposed by this adapter via standard Windows APIs)'}",
+            "",
+        ]
+        if gpu_util is not None:
+            if gpu_util < 25:
+                lines.append("At idle or desktop load, low GPU utilization is completely normal.")
+            elif gpu_util >= 90:
+                lines.append("GPU utilization is very high right now. Inside a game that's expected when GPU-limited; outside a game, check background video, browser hardware acceleration, or recording apps.")
+            else:
+                lines.append("Your GPU is currently handling moderate load normally.")
+        if gpu.get("isIntegrated"):
+            lines.append("Note: This is an integrated GPU sharing system RAM, so demanding 3D games will require lowered resolution/settings.")
+        return {"mode": "local", "reply": "\n".join(lines)}
+
+    # 4. Why is my CPU usage high?
+    if "cpu" in low and any(k in low for k in ("high", "usage", "100", "hot", "slow", "why")):
+        top_procs = sorted(processes, key=lambda p: p.get("cpuPercent", 0), reverse=True)[:5]
+        lines = [
+            f"**Current CPU Status:** {cpu.get('name', 'CPU')} at **{f'{cpu_util:.1f}%' if cpu_util is not None else 'Unavailable'}**"
+            + (f" ({int(cpu_clk)} MHz)" if cpu_clk else "")
+            + (f", temp {cpu_temp:.0f}°C" if cpu_temp is not None else ", temp Unavailable"),
+            "",
+            "**Top CPU consumers right now:**",
+        ]
+        for p in top_procs:
+            tag = " *(System)*" if p.get("isCritical") else ""
+            lines.append(f"- `{p['name']}` (PID {p['pid']}): **{p['cpuPercent']}% CPU**, {int(p['memoryMB'])} MB RAM{tag}")
+        lines.extend([
+            "",
+            "You can inspect or safely close non-system apps from **Process Monitor** (manual confirmation required).",
+        ])
+        return {"mode": "local", "reply": "\n".join(lines)}
+
+    # 5. RAM availability
+    if "ram" in low or "memory" in low:
+        top_mem = sorted(processes, key=lambda p: p.get("memoryBytes", 0), reverse=True)[:4]
+        lines = [
+            f"**Memory Status:** **{_fmt_gb(mem.get('availableBytes'))} available** out of {_fmt_gb(mem.get('totalBytes'))} total ({mem.get('percent', '?')}% used).",
+            "",
+            "**Largest RAM consumers right now:**",
+        ]
+        for p in top_mem:
+            lines.append(f"- `{p['name']}`: **{int(p['memoryMB'])} MB** ({p['memoryPercent']}%)")
+        mem_pct = mem.get("percent")
+        if mem_pct is not None and mem_pct >= 80:
+            lines.append("\nMemory pressure is elevated—closing unused browser tabs or heavy background apps will free space quickly.")
+        elif mem_pct is not None:
+            lines.append("\nYou currently have healthy free memory headroom.")
+        return {"mode": "local", "reply": "\n".join(lines)}
+
+    # 6. Bottleneck / what is limiting my gaming performance?
+    if any(k in low for k in ("limit", "bottleneck", "holding back", "upgrade", "weakest", "slow")):
+        cpu_score = (cpu.get("tier") or {}).get("score", 0)
+        gpu_score = (gpu.get("tier") or {}).get("score", 0)
+        ram_gb = float((hw.get("memory") or {}).get("totalGB") or 0)
+        lines = [
+            f"**Gaming Balance Overview (Health Score: {analysis.get('score', '?')}/100):**",
+            f"- **CPU Estimate:** {cpu.get('name', 'Unknown')} — Tier **{cpu_score}/100** ({cpu.get('tier', {}).get('label', '?')})",
+            f"- **GPU Estimate:** {gpu.get('name', 'Unknown')} — Tier **{gpu_score}/100** ({gpu.get('tier', {}).get('label', '?')})",
+            f"- **RAM:** **{ram_gb:.1f} GB** total ({_fmt_gb(mem.get('availableBytes'))} currently free)",
+            "",
+        ]
+        if gpu_score + 12 < cpu_score:
+            lines.append(
+                f"On paper, your **GPU ({gpu.get('name')})** has less gaming headroom than your CPU in typical 3D titles. "
+                "However, exact bottlenecks depend on the game, resolution, and settings—esports games at low settings lean more on the CPU."
+            )
+        elif cpu_score + 12 < gpu_score:
+            lines.append(
+                f"On paper, your **CPU ({cpu.get('name')})** may become a limiting factor before your GPU in CPU-heavy games "
+                "or at high frame rates (1080p Low). Exact bottlenecks always depend on the workload."
+            )
+        else:
+            lines.append("Your CPU and GPU tiers are reasonably balanced. Real-world bottlenecks will vary per game and resolution.")
+        if ram_gb < 12:
+            lines.append("- **RAM note:** Upgrading to 16 GB helps prevent stuttering in modern open-world titles.")
+        if gpu.get("isIntegrated"):
+            lines.append("- **Integrated graphics note:** Adding or upgrading to a dedicated GPU yields the largest 3D gaming boost.")
+        return {"mode": "local", "reply": "\n".join(lines)}
+
+    # 7. Settings to lower for better FPS
+    if any(k in low for k in ("fps", "settings", "lower", "boost", "optimize", "stutter", "lag")):
+        recs = [
+            "1. **Resolution / Upscaling:** Use FSR, DLSS, or XeSS (Quality/Balanced), or step down from 1440p/1080p to 1080p/720p.",
+            "2. **Shadows & Volumetric Fog:** Usually the biggest GPU performance cost for minimal visual loss when reduced to Medium/Low.",
+            "3. **Ray Tracing & Ambient Occlusion:** Turn off RT and drop AO/Reflections to Low for immediate FPS gains.",
+            "4. **Texture Quality:** Lower only if VRAM or shared GPU memory is getting full.",
+            "5. **Anti-Aliasing & Post-Processing:** Disable motion blur/film grain and pick a lightweight AA mode (FXAA/TAA).",
+            "6. **Background Apps:** Close browsers, overlays, and updaters via **Process Monitor** before playing.",
+        ]
+        if gpu.get("isIntegrated"):
+            recs.insert(0, f"*Tip for {gpu.get('name')}:* Start at **720p Low preset** and scale resolution up gradually.")
+        return {
+            "mode": "local",
+            "reply": "**Safe Settings to Lower for Better FPS:**\n\n" + "\n".join(recs)
+            + "\n\n*(No automatic overclocking, voltage, or registry tweaks are applied.)*",
+        }
+
+    # Default overview response with real specs
+    return {
+        "mode": "local",
+        "reply": (
+            "Here is your live system snapshot:\n\n"
+            f"```\n{_build_system_summary(hw, metrics)}\n```\n\n"
+            "**Try asking me:**\n"
+            "- *Can my PC run GTA V?*\n"
+            "- *Is my GPU performing normally?*\n"
+            "- *Why is my CPU usage so high?*\n"
+            "- *How much RAM is available?*\n"
+            "- *What hardware is limiting my gaming performance?*\n"
+            "- *What settings should I lower for better FPS?*\n"
+            "- *Which games are suitable for my PC?*"
+        ),
+    }
+
+
+def _external_ai_answer(
+    question: str,
+    hw: Dict[str, Any],
+    metrics: Dict[str, Any],
+    analysis: Dict[str, Any],
+    ai_config: Dict[str, Any],
+) -> Dict[str, Any]:
+    api_key = (ai_config.get("apiKey") or "").strip()
+    endpoint = (ai_config.get("endpoint") or "https://api.openai.com/v1/chat/completions").strip()
+    model = (ai_config.get("model") or "gpt-4o-mini").strip()
+
+    if not api_key:
+        raise ValueError("External AI API key is not configured.")
+    if not endpoint.startswith("https://"):
+        raise ValueError("External AI endpoint must use HTTPS.")
+
+    sys_prompt = (
+        "You are GameAssist, a concise, accurate Windows PC gaming assistant. "
+        "Base every claim on the live telemetry below. Never fabricate FPS or temperature readings. "
+        "Only recommend safe, reversible optimizations (no overclocking, voltage, or registry edits).\n\n"
+        f"LIVE SYSTEM SNAPSHOT:\n{_build_system_summary(hw, metrics)}\n"
+        f"Health Score: {analysis.get('score')}/100 ({analysis.get('healthLabel')})"
+    )
+
+    payload = json.dumps(
+        {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": question},
+            ],
+            "temperature": 0.4,
+            "max_tokens": 500,
+        }
+    ).encode("utf-8")
+
+    req = urllib.request.Request(
+        endpoint,
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    reply = data["choices"][0]["message"]["content"]
+    return {"mode": "external", "model": model, "reply": reply}
+
+
+def ask_assistant(
+    question: str,
+    hw: Dict[str, Any],
+    metrics: Dict[str, Any],
+    processes: List[Dict[str, Any]],
+    analysis: Dict[str, Any],
+    ai_config: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    if ai_config and ai_config.get("enabled") and ai_config.get("apiKey"):
+        try:
+            return _external_ai_answer(question, hw, metrics, analysis, ai_config)
+        except (urllib.error.URLError, ValueError, KeyError, Exception) as exc:
+            local = _local_answer(question, hw, metrics, processes, analysis)
+            local["warning"] = (
+                f"External AI unavailable ({exc}). Answered offline using GameAssist's built-in analyzer."
+            )
+            return local
+    return _local_answer(question, hw, metrics, processes, analysis)

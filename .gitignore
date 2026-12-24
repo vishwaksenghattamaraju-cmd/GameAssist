@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build outputs & packaged binaries
+dist/
+release/
+
+# Python cache & tests
+__pycache__/
+*.py[cod]
+.pytest_cache/
+tests/.tmp_userdata/
+
+# Logs & temp files
+*.log
+npm-debug.log*
+*.tmp
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
