@@ -192,3 +192,54 @@ class TestWebApiEndpoints:
     def test_docs_available(self, client):
         r = client.get("/docs")
         assert r.status_code == 200
+
+    def test_ai_env_vars_read_safely(self, client, monkeypatch):
+        from backend.api import _get_ai_config
+        from backend.assistant import _format_external_ai_error
+        import io, urllib.error
+
+        monkeypatch.setenv("GAMEASSIST_AI_ENABLED", "true")
+        monkeypatch.setenv("GAMEASSIST_AI_ENDPOINT", "https://api.openai.com/v1/chat/completions")
+        monkeypatch.setenv("GAMEASSIST_AI_MODEL", "gpt-4o-mini")
+        monkeypatch.setenv("GAMEASSIST_AI_API_KEY", "sk-test-dummy-not-real")
+        cfg = _get_ai_config()
+        assert cfg["enabled"] is True
+        assert cfg["model"] == "gpt-4o-mini"
+        assert cfg["endpoint"] == "https://api.openai.com/v1/chat/completions"
+
+        # Health endpoint must report boolean only, never leak the key
+        h = client.get("/api/health").json()
+        assert h["aiConfigured"] is True
+        assert "sk-test-dummy-not-real" not in str(h)
+
+        # Readable external HTTP error messages (429 quota & 401 invalid key)
+        err_429 = urllib.error.HTTPError(
+            "https://api.openai.com/v1/chat/completions",
+            429,
+            "Too Many Requests",
+            {},
+            io.BytesIO(b'{"error":{"code":"insufficient_quota"}}'),
+        )
+        assert "quota exceeded" in _format_external_ai_error(err_429).lower()
+
+        err_401 = urllib.error.HTTPError(
+            "https://api.openai.com/v1/chat/completions",
+            401,
+            "Unauthorized",
+            {},
+            io.BytesIO(b"{}"),
+        )
+        assert "api key" in _format_external_ai_error(err_401).lower()
+
+    def test_oversize_request_keeps_cors_header(self, client):
+        big_body = '{"question":"' + ("a" * (1024 * 1024 + 50)) + '"}'
+        r = client.post(
+            "/api/assistant/chat",
+            content=big_body,
+            headers={
+                "Origin": "https://gamevoid-seven.vercel.app",
+                "Content-Type": "application/json",
+            },
+        )
+        assert r.status_code == 413
+        assert r.headers.get("access-control-allow-origin") == "https://gamevoid-seven.vercel.app"

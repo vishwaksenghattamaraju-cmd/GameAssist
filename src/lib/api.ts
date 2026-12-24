@@ -154,7 +154,7 @@ export function clearWebSpec(): void {
   localStorage.removeItem(WEB_SPEC_STORAGE_KEY);
 }
 
-async function webFetch<T>(path: string, init?: RequestInit): Promise<T> {
+async function webFetch<T>(path: string, init?: RequestInit, timeoutMs = 20000): Promise<T> {
   const base = getApiBaseUrl();
   if (!base) {
     throw new Error(
@@ -168,6 +168,9 @@ async function webFetch<T>(path: string, init?: RequestInit): Promise<T> {
     ...((init?.headers as Record<string, string>) || {}),
   };
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
   let res: Response;
   try {
     res = await fetch(`${base}${path}`, {
@@ -175,22 +178,44 @@ async function webFetch<T>(path: string, init?: RequestInit): Promise<T> {
       mode: 'cors',
       credentials: 'omit',
       headers,
+      signal: controller.signal,
     });
   } catch (err) {
-    const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(
+        `Request to ${path} timed out after ${Math.round(timeoutMs / 1000)}s. The backend may still be waking up on Render — please retry.`
+      );
+    }
     throw new Error(
-      `Unable to reach GameAssist API at ${base}${path}${detail}. Check network connectivity, CORS settings, and CSP connect-src.`
+      `Unable to reach ${base}${path}. Confirm you are online and hard-refresh the app (Ctrl+Shift+R) if an older cached version is open.`
     );
+  } finally {
+    clearTimeout(timer);
   }
+
   if (!res.ok) {
     let msg = `API request failed (HTTP ${res.status})`;
     try {
       const body = await res.json();
-      msg = body.error || body.detail || msg;
+      if (typeof body.error === 'string') {
+        msg = body.error;
+      } else if (typeof body.detail === 'string') {
+        msg = body.detail;
+      } else if (Array.isArray(body.detail) && body.detail.length > 0) {
+        msg = body.detail
+          .map((item: { msg?: string; loc?: Array<string | number> }) => {
+            const field = Array.isArray(item.loc) ? item.loc[item.loc.length - 1] : '';
+            return field ? `${field}: ${item.msg || 'invalid value'}` : item.msg || 'invalid input';
+          })
+          .join('; ');
+      }
     } catch {
       // ignore non-JSON body
     }
-    throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    if (res.status === 429 && msg.startsWith('API request failed')) {
+      msg = 'Rate limit reached. Please wait a moment and try again.';
+    }
+    throw new Error(msg);
   }
   return (await res.json()) as T;
 }
@@ -206,7 +231,7 @@ export interface WebHealthResponse {
 }
 
 export async function checkWebApiHealth(): Promise<WebHealthResponse> {
-  const data = await webFetch<WebHealthResponse>('/api/health');
+  const data = await webFetch<WebHealthResponse>('/api/health', undefined, 45000);
   if (!data || data.status !== 'ok') {
     throw new Error('GameAssist API health check returned an unexpected status.');
   }
@@ -393,10 +418,14 @@ const webBridge: GameAssistBridge = {
   },
   askAssistant: async (question, spec) => {
     const active = spec !== undefined ? spec : loadSavedWebSpec();
-    return webFetch<AssistantReply>('/api/assistant/chat', {
-      method: 'POST',
-      body: JSON.stringify({ question, hardware: active || null }),
-    });
+    return webFetch<AssistantReply>(
+      '/api/assistant/chat',
+      {
+        method: 'POST',
+        body: JSON.stringify({ question, hardware: active || null }),
+      },
+      30000
+    );
   },
   getLibrary: async () => [],
   addGame: async () => {

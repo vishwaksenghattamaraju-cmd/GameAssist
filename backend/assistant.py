@@ -325,6 +325,37 @@ def _external_ai_answer(
     return {"mode": "external", "model": model, "reply": reply}
 
 
+def _format_external_ai_error(exc: Exception) -> str:
+    if isinstance(exc, urllib.error.HTTPError):
+        code = exc.code
+        detail = ""
+        try:
+            raw = exc.read().decode("utf-8", errors="ignore")
+            parsed = json.loads(raw)
+            err_obj = parsed.get("error") if isinstance(parsed, dict) else None
+            if isinstance(err_obj, dict):
+                err_code = str(err_obj.get("code") or err_obj.get("type") or "")
+                if err_code == "insufficient_quota":
+                    detail = "quota exceeded"
+                elif code == 401:
+                    detail = "invalid or unauthorized API key"
+                elif code == 429:
+                    detail = "rate limit or quota exceeded"
+                elif code == 404:
+                    detail = "model or endpoint not found"
+        except Exception:
+            pass
+        if not detail:
+            detail = {
+                401: "invalid or unauthorized API key",
+                403: "access forbidden",
+                404: "model or endpoint not found",
+                429: "rate limit or quota exceeded",
+            }.get(code, exc.reason or "request failed")
+        return f"HTTP {code}: {detail}"
+    return str(exc)
+
+
 def ask_assistant(
     question: str,
     hw: Dict[str, Any],
@@ -336,10 +367,11 @@ def ask_assistant(
     if ai_config and ai_config.get("enabled") and ai_config.get("apiKey"):
         try:
             return _external_ai_answer(question, hw, metrics, analysis, ai_config)
-        except (urllib.error.URLError, ValueError, KeyError, Exception) as exc:
+        except Exception as exc:
             local = _local_answer(question, hw, metrics, processes, analysis)
             local["warning"] = (
-                f"External AI unavailable ({exc}). Answered offline using GameAssist's built-in analyzer."
+                f"External AI unavailable ({_format_external_ai_error(exc)}). "
+                "Answered offline using GameAssist's built-in analyzer."
             )
             return local
     return _local_answer(question, hw, metrics, processes, analysis)

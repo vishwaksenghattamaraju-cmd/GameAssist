@@ -1,5 +1,5 @@
 /* GameAssist Progressive Web App Service Worker */
-const CACHE_NAME = 'gameassist-shell-v1';
+const CACHE_NAME = 'gameassist-shell-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -35,9 +35,10 @@ self.addEventListener('fetch', (event) => {
   // Only handle same-origin HTTP(S) requests
   if (url.origin !== self.location.origin) return;
 
-  // Never cache Vite HMR/dev module transforms or byte-range video streams
+  // Never cache Vite HMR/dev module transforms, API calls, or byte-range video streams
   if (
     request.headers.has('range') ||
+    url.pathname.startsWith('/api/') ||
     url.pathname.endsWith('.mp4') ||
     url.pathname.startsWith('/@vite') ||
     url.pathname.startsWith('/@react-refresh') ||

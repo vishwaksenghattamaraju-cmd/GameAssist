@@ -97,15 +97,22 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_get_allowed_origins(),
-    allow_origin_regex=_get_allowed_origin_regex(),
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept"],
-    max_age=600,
-)
+_ALLOWED_ORIGINS = _get_allowed_origins()
+_ALLOWED_ORIGIN_REGEX = _get_allowed_origin_regex()
+_COMPILED_ORIGIN_REGEX = re.compile(_ALLOWED_ORIGIN_REGEX) if _ALLOWED_ORIGIN_REGEX else None
+
+
+def _cors_headers_if_allowed(request: Request) -> Dict[str, str]:
+    origin = (request.headers.get("origin") or "").strip()
+    if not origin:
+        return {}
+    if origin in _ALLOWED_ORIGINS or (_COMPILED_ORIGIN_REGEX and _COMPILED_ORIGIN_REGEX.match(origin)):
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Vary": "Origin",
+        }
+    return {}
+
 
 # Simple in-memory sliding-window rate limiter per client IP
 _rate_buckets: Dict[str, Deque[float]] = defaultdict(deque)
@@ -121,6 +128,7 @@ async def security_middleware(request: Request, call_next):
             return JSONResponse(
                 status_code=413,
                 content={"error": "Request payload is too large (max 1 MB)."},
+                headers=_cors_headers_if_allowed(request),
             )
 
         # Rate limit guard
@@ -133,6 +141,7 @@ async def security_middleware(request: Request, call_next):
             return JSONResponse(
                 status_code=429,
                 content={"error": "Too many requests. Please wait a moment and try again."},
+                headers=_cors_headers_if_allowed(request),
             )
         bucket.append(now)
 
@@ -142,12 +151,26 @@ async def security_middleware(request: Request, call_next):
     return response
 
 
+# Register CORSMiddleware AFTER security_middleware so it wraps outermost (LIFO)
+# and ensures CORS headers are attached even on middleware-generated 413/429 responses.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_ALLOWED_ORIGINS,
+    allow_origin_regex=_ALLOWED_ORIGIN_REGEX,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept"],
+    max_age=600,
+)
+
+
 @app.exception_handler(Exception)
-async def safe_exception_handler(_request: Request, _exc: Exception):
-    # Never expose internal tracebacks in HTTP responses
+async def safe_exception_handler(request: Request, _exc: Exception):
+    # Never expose internal tracebacks in HTTP responses, while keeping CORS headers intact
     return JSONResponse(
         status_code=500,
         content={"error": "An unexpected server error occurred. Please try again."},
+        headers=_cors_headers_if_allowed(request),
     )
 
 
