@@ -1,5 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { getApi } from '../lib/api';
+import {
+  buildHardwareInfoFromWebSpec,
+  checkWebApiHealth,
+  clearWebSpec,
+  getApi,
+  isDesktopApp,
+  loadSavedWebSpec,
+  saveWebSpec,
+  type UserHardwareSpec,
+} from '../lib/api';
 import type {
   AppInfo,
   AppSettings,
@@ -38,6 +47,11 @@ const DEFAULT_SETTINGS: AppSettings = {
 interface AppContextValue {
   page: PageId;
   setPage: (p: PageId) => void;
+  isDesktop: boolean;
+  webSpec: UserHardwareSpec | null;
+  saveWebHardwareSpec: (spec: UserHardwareSpec) => void;
+  clearWebHardwareSpec: () => void;
+  webAiConfigured: boolean;
   appInfo: AppInfo | null;
   hardware: HardwareInfo | null;
   metrics: MetricsSnapshot | null;
@@ -63,7 +77,10 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const isDesktop = isDesktopApp();
   const [page, setPage] = useState<PageId>('dashboard');
+  const [webSpec, setWebSpec] = useState<UserHardwareSpec | null>(() => (isDesktop ? null : loadSavedWebSpec()));
+  const [webAiConfigured, setWebAiConfigured] = useState(false);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [hardware, setHardware] = useState<HardwareInfo | null>(null);
   const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null);
@@ -123,10 +140,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
-  // Initial load: settings, library, history, hardware, app info
+  // Initial load: Desktop uses Electron IPC; Web checks FastAPI /api/health & loads saved user specs
   useEffect(() => {
     let cancelled = false;
     async function boot() {
+      if (!isDesktop) {
+        try {
+          const api = getApi();
+          const [info, loadedSettings] = await Promise.all([api.getAppInfo(), api.getSettings()]);
+          if (cancelled) return;
+          setAppInfo(info);
+          setSettings(loadedSettings);
+          const saved = loadSavedWebSpec();
+          if (saved) {
+            setWebSpec(saved);
+            setHardware(buildHardwareInfoFromWebSpec(saved));
+          }
+          setLoadingHardware(false);
+          const health = await checkWebApiHealth();
+          if (cancelled) return;
+          setWebAiConfigured(Boolean(health.aiConfigured));
+          setBackendStatus('online');
+          setBackendError(null);
+        } catch (err) {
+          if (cancelled) return;
+          setBackendStatus('error');
+          setBackendError(err instanceof Error ? err.message : String(err));
+          setLoadingHardware(false);
+        }
+        return;
+      }
+
       try {
         const api = getApi();
         const [info, loadedSettings, loadedLib, loadedHist] = await Promise.all([
@@ -168,9 +212,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       cancelled = true;
     };
-  }, [appendHistoryPoint]);
+  }, [appendHistoryPoint, isDesktop]);
+
+  const saveWebHardwareSpec = useCallback(
+    (spec: UserHardwareSpec) => {
+      saveWebSpec(spec);
+      setWebSpec(spec);
+      setHardware(buildHardwareInfoFromWebSpec(spec));
+      pushToast('success', 'PC specifications saved.');
+    },
+    [pushToast]
+  );
+
+  const clearWebHardwareSpec = useCallback(() => {
+    clearWebSpec();
+    setWebSpec(null);
+    setHardware(null);
+    pushToast('info', 'Saved web PC specifications cleared.');
+  }, [pushToast]);
 
   const refreshHardware = useCallback(async () => {
+    if (!isDesktop) {
+      setLoadingHardware(true);
+      try {
+        const health = await checkWebApiHealth();
+        setWebAiConfigured(Boolean(health.aiConfigured));
+        setBackendStatus('online');
+        setBackendError(null);
+        pushToast('success', 'Connected to GameAssist Web API.');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setBackendStatus('error');
+        setBackendError(msg);
+        pushToast('error', msg);
+      } finally {
+        setLoadingHardware(false);
+      }
+      return;
+    }
     setLoadingHardware(true);
     try {
       const api = getApi();
@@ -187,7 +266,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       setLoadingHardware(false);
     }
-  }, [pushToast]);
+  }, [isDesktop, pushToast]);
 
   const refreshMetricsOnce = useCallback(async () => {
     try {
@@ -203,9 +282,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [appendHistoryPoint, settings.historyMaxPoints]);
 
-  // Real-time monitoring loop
+  // Real-time monitoring loop (Desktop Electron only — never runs fake telemetry in browser)
   useEffect(() => {
-    if (!monitoring || backendStatus !== 'online') return;
+    if (!isDesktop || !monitoring || backendStatus !== 'online') return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const interval = Math.max(500, settings.refreshIntervalMs || 1500);
@@ -286,6 +365,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         page,
         setPage,
+        isDesktop,
+        webSpec,
+        saveWebHardwareSpec,
+        clearWebHardwareSpec,
+        webAiConfigured,
         appInfo,
         hardware,
         metrics,

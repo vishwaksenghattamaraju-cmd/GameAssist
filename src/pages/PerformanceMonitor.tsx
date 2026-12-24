@@ -19,9 +19,27 @@ import { useApp } from '../context/AppContext';
 import { formatRate, formatStorageGB, formatTemp, themeHex } from '../lib/format';
 
 export const PerformanceMonitor: React.FC = () => {
-  const { hardware, metrics, history, settings, updateSettings, clearHistory } = useApp();
+  const { hardware, metrics, history, settings, updateSettings, clearHistory, isDesktop } = useApp();
   const [windowSize, setWindowSize] = useState<number>(60);
   const colors = themeHex(settings.theme);
+
+  if (!isDesktop) {
+    return (
+      <div className="ga-card max-w-2xl space-y-3 animate-fade-in-up">
+        <div className="flex items-center gap-2 text-sky-300 font-display-gaming text-xl font-bold">
+          <Activity className="w-5 h-5" />
+          Live Performance Monitoring Requires Windows Desktop App
+        </div>
+        <p className="text-xs text-slate-300 leading-relaxed">
+          Web browsers cannot read real-time CPU usage, GPU utilization, VRAM, temperatures, clock speeds, or disk I/O from your PC.
+          GameAssist never displays fake or simulated telemetry on the website.
+        </p>
+        <p className="text-xs text-slate-400">
+          Download and launch <strong className="text-slate-200">GameAssist for Windows (.exe)</strong> for real-time monitoring via Windows PDH, WMI, psutil, and nvidia-smi.
+        </p>
+      </div>
+    );
+  }
 
   const slice = history.slice(-windowSize);
   const hasCpuTemp = metrics?.cpu.temperature.available ?? false;

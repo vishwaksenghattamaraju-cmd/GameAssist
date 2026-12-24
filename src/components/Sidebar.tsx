@@ -29,11 +29,13 @@ const NAV_ITEMS: Array<{ id: PageId; label: string; icon: React.FC<{ className?:
 ];
 
 export const Sidebar: React.FC = () => {
-  const { page, setPage, monitoring, setMonitoring, backendStatus, library } = useApp();
+  const { page, setPage, monitoring, setMonitoring, backendStatus, library, isDesktop } = useApp();
 
   const statusColor =
     backendStatus === 'online'
-      ? monitoring
+      ? !isDesktop
+        ? 'bg-sky-400 shadow-[0_0_8px_#38bdf8]'
+        : monitoring
         ? 'bg-emerald-400 shadow-[0_0_8px_#4ade80]'
         : 'bg-amber-400'
       : backendStatus === 'connecting'
@@ -42,11 +44,15 @@ export const Sidebar: React.FC = () => {
 
   const statusLabel =
     backendStatus === 'online'
-      ? monitoring
+      ? !isDesktop
+        ? 'Web API Online'
+        : monitoring
         ? 'Live Monitoring'
         : 'Paused'
       : backendStatus === 'connecting'
       ? 'Initializing...'
+      : !isDesktop
+      ? 'API Offline'
       : 'Backend Error';
 
   return (
@@ -106,27 +112,33 @@ export const Sidebar: React.FC = () => {
           </div>
           <span className="text-[10px] font-mono text-slate-500">v1.0</span>
         </div>
-        <button
-          onClick={() => setMonitoring(!monitoring)}
-          disabled={backendStatus !== 'online'}
-          className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-semibold border transition-all disabled:opacity-40 ${
-            monitoring
-              ? 'bg-obsidian-800 text-slate-200 border-obsidian-600 hover:border-amber-500/50 hover:text-amber-300'
-              : 'bg-accent/15 text-accent-soft border-accent/40 hover:bg-accent/25'
-          }`}
-        >
-          {monitoring ? (
-            <>
-              <Pause className="w-3.5 h-3.5" />
-              Pause Monitoring
-            </>
-          ) : (
-            <>
-              <Play className="w-3.5 h-3.5" />
-              Resume Monitoring
-            </>
-          )}
-        </button>
+        {isDesktop ? (
+          <button
+            onClick={() => setMonitoring(!monitoring)}
+            disabled={backendStatus !== 'online'}
+            className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-semibold border transition-all disabled:opacity-40 ${
+              monitoring
+                ? 'bg-obsidian-800 text-slate-200 border-obsidian-600 hover:border-amber-500/50 hover:text-amber-300'
+                : 'bg-accent/15 text-accent-soft border-accent/40 hover:bg-accent/25'
+            }`}
+          >
+            {monitoring ? (
+              <>
+                <Pause className="w-3.5 h-3.5" />
+                Pause Monitoring
+              </>
+            ) : (
+              <>
+                <Play className="w-3.5 h-3.5" />
+                Resume Monitoring
+              </>
+            )}
+          </button>
+        ) : (
+          <div className="text-[11px] text-slate-400 text-center py-1 px-2 rounded-lg bg-obsidian-900/70 border border-white/10">
+            Live metrics require Desktop (.exe)
+          </div>
+        )}
       </div>
     </aside>
   );

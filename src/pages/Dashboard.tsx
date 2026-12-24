@@ -24,12 +24,78 @@ import {
 } from 'recharts';
 import { GaugeCard } from '../components/GaugeCard';
 import { MetricBadge } from '../components/MetricBadge';
+import { WebHardwareForm } from '../components/WebHardwareForm';
 import { useApp } from '../context/AppContext';
 import { formatClock, formatStorageGB, formatTemp, formatUptime, themeHex } from '../lib/format';
 
 export const Dashboard: React.FC = () => {
-  const { hardware, metrics, history, settings, setPage, library } = useApp();
+  const { hardware, metrics, history, settings, setPage, library, isDesktop, webSpec, saveWebHardwareSpec, clearWebHardwareSpec } = useApp();
   const colors = themeHex(settings.theme);
+
+  if (!isDesktop) {
+    return (
+      <div className="space-y-5 animate-fade-in-up">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="ga-card">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">CPU / GPU Live Usage</p>
+            <p className="font-display-gaming text-2xl font-bold text-slate-400 mt-2">Desktop Only</p>
+            <p className="text-[11px] text-slate-500 mt-1">Browsers cannot read real-time CPU, GPU, or temperature sensors.</p>
+          </div>
+          <div className="ga-card">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Your Hardware Profile</p>
+            <p className="font-display-gaming text-2xl font-bold text-white mt-2 truncate">
+              {webSpec ? `${webSpec.ramGB} GB · ${webSpec.storageType}` : 'Not Entered Yet'}
+            </p>
+            <p className="text-[11px] text-slate-400 mt-1 truncate">
+              {webSpec ? `${webSpec.cpu} / ${webSpec.gpu}` : 'Enter your PC specs below to run compatibility checks.'}
+            </p>
+          </div>
+          <div className="ga-card">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Mode</p>
+            <p className="font-display-gaming text-2xl font-bold text-sky-400 mt-2">Web Edition</p>
+            <p className="text-[11px] text-slate-400 mt-1">No simulated metrics — live telemetry requires Windows (.exe).</p>
+          </div>
+        </div>
+
+        <WebHardwareForm
+          initial={webSpec}
+          onSave={saveWebHardwareSpec}
+          onClear={clearWebHardwareSpec}
+          compact
+        />
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <button onClick={() => setPage('compatibility')} className="ga-card-hover text-left flex items-center gap-4 group">
+            <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+              <Gamepad2 className="w-5 h-5 text-emerald-400" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-white group-hover:text-accent-soft transition">Check Game Compatibility</p>
+              <p className="text-xs text-slate-400">Compare your PC specs against 25 popular games</p>
+            </div>
+          </button>
+          <button onClick={() => setPage('analyzer')} className="ga-card-hover text-left flex items-center gap-4 group">
+            <div className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
+              <Gauge className="w-5 h-5 text-amber-400" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-white group-hover:text-amber-300 transition">Safe Recommendations</p>
+              <p className="text-xs text-slate-400">Hardware-aware tips with zero risky tweaks</p>
+            </div>
+          </button>
+          <button onClick={() => setPage('assistant')} className="ga-card-hover text-left flex items-center gap-4 group">
+            <div className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
+              <Bot className="w-5 h-5 text-sky-400" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-white group-hover:text-sky-300 transition">Ask Gaming Assistant</p>
+              <p className="text-xs text-slate-400">Powered by the GameAssist FastAPI backend</p>
+            </div>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!hardware || !metrics) {
     return (

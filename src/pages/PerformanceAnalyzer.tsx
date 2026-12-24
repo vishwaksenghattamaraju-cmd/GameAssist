@@ -14,7 +14,7 @@ import { getApi } from '../lib/api';
 import type { PerformanceAnalysis } from '../types';
 
 export const PerformanceAnalyzer: React.FC = () => {
-  const { backendStatus, setPage } = useApp();
+  const { backendStatus, setPage, isDesktop, webSpec } = useApp();
   const [analysis, setAnalysis] = useState<PerformanceAnalysis | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -24,14 +24,14 @@ export const PerformanceAnalyzer: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await getApi().analyzePerformance();
+      const res = await getApi().analyzePerformance(isDesktop ? undefined : webSpec);
       setAnalysis(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isDesktop, webSpec]);
 
   useEffect(() => {
     if (backendStatus === 'online') runAnalysis();
@@ -64,9 +64,11 @@ export const PerformanceAnalyzer: React.FC = () => {
             }}
           >
             <span className="font-display-gaming text-4xl font-bold text-white leading-none">
-              {analysis.score}
+              {analysis.score != null ? analysis.score : '—'}
             </span>
-            <span className="text-[10px] uppercase tracking-widest text-slate-300 mt-1">/ 100</span>
+            <span className="text-[10px] uppercase tracking-widest text-slate-300 mt-1">
+              {analysis.score != null ? '/ 100' : 'Web'}
+            </span>
           </div>
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">

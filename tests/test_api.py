@@ -1,0 +1,164 @@
+"""Tests for the portable FastAPI web backend (`backend/api.py`)."""
+
+from __future__ import annotations
+
+import os
+import sys
+
+import pytest
+from fastapi.testclient import TestClient
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from backend.api import app
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+SAMPLE_SPEC = {
+    "cpu": "Intel Core i5-12400F",
+    "gpu": "NVIDIA GeForce RTX 3060 12GB",
+    "ramGB": 16,
+    "storageGB": 200,
+    "storageType": "NVMe SSD",
+    "os": "Windows 11 64-bit",
+}
+
+
+class TestWebApiEndpoints:
+    def test_health(self, client):
+        r = client.get("/api/health")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["status"] == "ok"
+        assert data["mode"] == "web"
+        assert data["gamesCount"] >= 20
+        assert data["liveHardwareMonitoring"] is False
+        assert "apiKey" not in data
+
+    def test_games_list_and_filter_and_detail(self, client):
+        r = client.get("/api/games")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["count"] >= 20
+        assert len(body["games"]) == body["count"]
+
+        rf = client.get("/api/games?query=minecraft")
+        assert rf.status_code == 200
+        assert any(g["id"] == "minecraft-java" for g in rf.json()["games"])
+
+        rd = client.get("/api/games/gta-v")
+        assert rd.status_code == 200
+        assert rd.json()["game"]["id"] == "gta-v"
+
+        r404 = client.get("/api/games/does-not-exist-xyz")
+        assert r404.status_code == 404
+
+    def test_system_requirements_schema(self, client):
+        r = client.get("/api/system/requirements")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["source"] == "user-provided"
+        names = {f["name"] for f in data["fields"]}
+        assert {"cpu", "gpu", "ramGB", "storageGB", "storageType", "os"}.issubset(names)
+
+    def test_compatibility_check_single_and_all(self, client):
+        r_all = client.post("/api/compatibility/check", json={"hardware": SAMPLE_SPEC})
+        assert r_all.status_code == 200
+        data = r_all.json()
+        assert data["source"] == "user-provided"
+        assert data["count"] >= 20
+
+        r_one = client.post("/api/compatibility/check", json={"hardware": SAMPLE_SPEC, "gameId": "gta-v"})
+        assert r_one.status_code == 200
+        assert r_one.json()["result"]["verdictCode"] == "recommended"
+
+        # Weak hardware must return insufficient for Cyberpunk 2077
+        weak = {**SAMPLE_SPEC, "cpu": "Intel Core i3-3210", "gpu": "Intel HD Graphics 4000", "ramGB": 4}
+        r_weak = client.post("/api/compatibility/check", json={"hardware": weak, "gameId": "cyberpunk-2077"})
+        assert r_weak.status_code == 200
+        assert r_weak.json()["result"]["verdictCode"] == "insufficient"
+
+    def test_compatibility_validation_rejects_bad_input(self, client):
+        r = client.post("/api/compatibility/check", json={"hardware": {"cpu": "", "gpu": "x", "ramGB": -4, "storageGB": -1}})
+        assert r.status_code == 422
+
+    def test_assistant_chat_honest_web_mode(self, client, monkeypatch):
+        monkeypatch.setenv("GAMEASSIST_AI_ENABLED", "false")
+        # Live metric query must honestly say unavailable in web mode
+        r_live = client.post("/api/assistant/chat", json={"question": "Why is my CPU usage so high right now?"})
+        assert r_live.status_code == 200
+        assert "unavailable in the browser" in r_live.json()["reply"].lower()
+
+        # Game query with user specs works offline via rule-based engine
+        r_game = client.post(
+            "/api/assistant/chat",
+            json={"question": "Can my PC run GTA V?", "hardware": SAMPLE_SPEC},
+        )
+        assert r_game.status_code == 200
+        assert r_game.json()["referencedGameId"] == "gta-v"
+
+        # Missing specs asks user to provide them
+        r_nospec = client.post("/api/assistant/chat", json={"question": "Can my PC run GTA V?"})
+        assert r_nospec.status_code == 200
+        assert "don't have your pc specifications" in r_nospec.json()["reply"].lower()
+
+    def test_recommendations_general_and_spec_based(self, client):
+        r_gen = client.get("/api/recommendations")
+        assert r_gen.status_code == 200
+        assert r_gen.json()["liveTelemetryAvailable"] is False
+        assert r_gen.json()["score"] is None
+        assert len(r_gen.json()["recommendations"]) >= 4
+
+        r_spec = client.get(
+            "/api/recommendations",
+            params={
+                "cpu": "Intel Core i7-6600U",
+                "gpu": "Intel HD Graphics 520",
+                "ramGB": 8,
+                "storageGB": 15,
+                "storageType": "HDD",
+            },
+        )
+        assert r_spec.status_code == 200
+        d = r_spec.json()
+        assert d["source"] == "user-provided"
+        assert d["liveTelemetryAvailable"] is False
+        assert 15 <= d["score"] <= 100
+
+    def test_cors_allowlist_and_rejection(self, client):
+        r_ok = client.options(
+            "/api/health",
+            headers={
+                "Origin": "https://gamevoid-seven.vercel.app",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert r_ok.headers.get("access-control-allow-origin") == "https://gamevoid-seven.vercel.app"
+
+        r_local = client.options(
+            "/api/health",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        assert r_local.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+        r_bad = client.options(
+            "/api/health",
+            headers={
+                "Origin": "https://evil.example.com",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert r_bad.headers.get("access-control-allow-origin") is None
+
+    def test_docs_available(self, client):
+        r = client.get("/docs")
+        assert r.status_code == 200

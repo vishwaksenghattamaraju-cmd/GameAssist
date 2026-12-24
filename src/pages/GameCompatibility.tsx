@@ -7,9 +7,10 @@ import {
   Search,
   XCircle,
 } from 'lucide-react';
+import { WebHardwareForm } from '../components/WebHardwareForm';
 import { useApp } from '../context/AppContext';
 import { getApi } from '../lib/api';
-import type { CompatibilityResult } from '../types';
+import type { CompatibilityResult, GameDatabaseEntry } from '../types';
 
 const VERDICT_STYLES: Record<
   CompatibilityResult['verdictCode'],
@@ -38,8 +39,9 @@ const VERDICT_STYLES: Record<
 };
 
 export const GameCompatibility: React.FC = () => {
-  const { hardware, backendStatus } = useApp();
+  const { hardware, backendStatus, isDesktop, webSpec, saveWebHardwareSpec, clearWebHardwareSpec } = useApp();
   const [results, setResults] = useState<CompatibilityResult[]>([]);
+  const [browseGames, setBrowseGames] = useState<GameDatabaseEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -50,8 +52,29 @@ export const GameCompatibility: React.FC = () => {
     if (backendStatus !== 'online') return;
     let cancelled = false;
     setLoading(true);
+    setError(null);
+
+    if (!isDesktop && !webSpec) {
+      getApi()
+        .getGamesDatabase()
+        .then((res) => {
+          if (cancelled) return;
+          setBrowseGames(res.games || []);
+          setResults([]);
+          setLoading(false);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setError(err instanceof Error ? err.message : String(err));
+          setLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     getApi()
-      .checkCompatibility()
+      .checkCompatibility(isDesktop ? undefined : { hardware: webSpec || undefined })
       .then((res) => {
         if (cancelled) return;
         const list = res.results || [];
@@ -69,7 +92,7 @@ export const GameCompatibility: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [backendStatus, hardware?.detectedAt]);
+  }, [backendStatus, hardware?.detectedAt, isDesktop, webSpec]);
 
   const counts = useMemo(() => {
     const c = { all: results.length, recommended: 0, minimum: 0, issues: 0, insufficient: 0 };
@@ -103,8 +126,64 @@ export const GameCompatibility: React.FC = () => {
     return <div className="ga-card border-rose-500/40 text-sm text-rose-300">Failed to load compatibility database: {error}</div>;
   }
 
+  if (!isDesktop && !webSpec) {
+    const q = query.trim().toLowerCase();
+    const list = browseGames.filter(
+      (g) => !q || g.title.toLowerCase().includes(q) || g.genre.toLowerCase().includes(q)
+    );
+    return (
+      <div className="space-y-5 animate-fade-in-up">
+        <WebHardwareForm onSave={saveWebHardwareSpec} compact />
+        <div className="ga-card p-4 flex items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Browse 25 games in the database..."
+              className="ga-input pl-10"
+            />
+          </div>
+          <span className="text-xs text-slate-400">{list.length} games</span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          {list.map((g) => (
+            <div key={g.id} className="ga-card p-4 space-y-2">
+              <div className="flex items-center gap-3">
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: `${g.accent || '#10b981'}22` }}
+                >
+                  <Gamepad2 className="w-4 h-4" style={{ color: g.accent || '#4ade80' }} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white truncate">{g.title}</p>
+                  <p className="text-[11px] text-slate-400">{g.genre} · {g.releaseYear}</p>
+                </div>
+              </div>
+              <div className="text-[11px] text-slate-400 space-y-0.5">
+                <p><strong className="text-slate-300">Min:</strong> {g.minimum.ramGB} GB RAM · {g.minimum.storageGB} GB disk</p>
+                <p><strong className="text-slate-300">Rec:</strong> {g.recommended.ramGB} GB RAM · {g.recommended.vramMB / 1024} GB VRAM</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5 animate-fade-in-up">
+      {!isDesktop && webSpec && (
+        <div className="ga-card py-3 px-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-slate-300">
+            Comparing <strong className="text-white">user-provided specs:</strong> {webSpec.cpu} · {webSpec.gpu} · {webSpec.ramGB} GB RAM · {webSpec.storageGB} GB free
+          </span>
+          <button onClick={clearWebHardwareSpec} className="text-accent-soft hover:underline">
+            Edit Specs
+          </button>
+        </div>
+      )}
       {/* Search & Filters */}
       <div className="ga-card p-4 flex flex-col lg:flex-row lg:items-center gap-3 justify-between">
         <div className="relative flex-1 max-w-md">

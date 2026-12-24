@@ -7,13 +7,19 @@
   "author": "GameAssist",
   "license": "MIT",
   "scripts": {
+    "dev:web": "vite --mode web",
+    "build:web": "tsc --noEmit && vite build --mode web",
+    "preview:web": "vite preview --mode web",
+    "dev:desktop": "npm run dev",
+    "build:desktop": "tsc --noEmit && vite build",
     "dev:renderer": "vite",
     "dev:electron": "wait-on tcp:5173 && node electron/launch.cjs --dev",
     "dev": "concurrently -k \"npm run dev:renderer\" \"npm run dev:electron\"",
     "build": "tsc --noEmit && vite build",
+    "build:backend": "powershell -ExecutionPolicy Bypass -File scripts/build-backend.ps1",
     "start": "node electron/launch.cjs",
-    "pack:win": "npm run build && electron-builder --win --dir",
-    "dist:win": "npm run build && electron-builder --win"
+    "pack:win": "npm run build:desktop && electron-builder --win --dir",
+    "dist:win": "npm run build:desktop && electron-builder --win"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",
@@ -56,7 +62,9 @@
         "filter": [
           "**/*",
           "!**/__pycache__/**",
-          "!**/*.pyc"
+          "!**/*.pyc",
+          "!api.py",
+          "!requirements-api.txt"
         ]
       }
     ],
@@ -84,7 +92,11 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "GameAssist"
+      "shortcutName": "GameAssist",
+      "artifactName": "${productName}-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-Portable-${version}-${arch}.${ext}"
     }
   }
 }

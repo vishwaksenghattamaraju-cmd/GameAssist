@@ -1,0 +1,10 @@
+{
+  "buildCommand": "npm run build:web",
+  "outputDirectory": "dist-web",
+  "rewrites": [
+    {
+      "source": "/((?!api/|icons/|manifest\\.webmanifest|sw\\.js|background\\.mp4|assets/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

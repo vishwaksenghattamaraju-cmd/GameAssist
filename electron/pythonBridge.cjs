@@ -26,6 +26,19 @@ function findPythonExecutable() {
   return null;
 }
 
+function resolveBundledExecutable() {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'backend', 'bin', 'gameassist-backend.exe'),
+    path.join(__dirname, '..', 'backend', 'bin', 'gameassist-backend.exe'),
+  ];
+  for (const exe of candidates) {
+    if (exe && fs.existsSync(exe)) {
+      return exe;
+    }
+  }
+  return null;
+}
+
 function resolveBackendScript() {
   const packagedPath = path.join(process.resourcesPath || '', 'backend', 'main.py');
   if (app.isPackaged && fs.existsSync(packagedPath)) {
@@ -61,27 +74,45 @@ class PythonBridge {
       this.readyReject = reject;
     });
 
-    const py = findPythonExecutable();
-    if (!py) {
-      const err = new Error(
-        'Python 3 was not found on PATH. Install Python 3.10+ and run: pip install -r backend/requirements.txt'
-      );
-      this.lastError = err.message;
-      this.readyReject(err);
-      return this.readyPromise;
-    }
-    this.pythonInfo = py;
+    // Prefer standalone PyInstaller executable when bundled (no system Python required on end-user PC)
+    const bundledExe = resolveBundledExecutable();
+    let childCmd;
+    let args;
 
-    const scriptPath = resolveBackendScript();
-    if (!fs.existsSync(scriptPath)) {
-      const err = new Error(`Backend script not found at ${scriptPath}`);
-      this.lastError = err.message;
-      this.readyReject(err);
-      return this.readyPromise;
+    if (bundledExe && app.isPackaged) {
+      childCmd = bundledExe;
+      args = [];
+      this.pythonInfo = { cmd: bundledExe, prefixArgs: [], bundled: true };
+    } else {
+      const py = findPythonExecutable();
+      if (!py) {
+        if (bundledExe) {
+          childCmd = bundledExe;
+          args = [];
+          this.pythonInfo = { cmd: bundledExe, prefixArgs: [], bundled: true };
+        } else {
+          const err = new Error(
+            'Python 3 was not found on PATH and no bundled backend executable was found. Install Python 3.10+ or rebuild with npm run build:backend.'
+          );
+          this.lastError = err.message;
+          this.readyReject(err);
+          return this.readyPromise;
+        }
+      } else {
+        const scriptPath = resolveBackendScript();
+        if (!fs.existsSync(scriptPath)) {
+          const err = new Error(`Backend script not found at ${scriptPath}`);
+          this.lastError = err.message;
+          this.readyReject(err);
+          return this.readyPromise;
+        }
+        childCmd = py.cmd;
+        args = [...py.prefixArgs, '-u', scriptPath];
+        this.pythonInfo = { ...py, bundled: false };
+      }
     }
 
-    const args = [...py.prefixArgs, '-u', scriptPath];
-    const child = spawn(py.cmd, args, {
+    const child = spawn(childCmd, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' },

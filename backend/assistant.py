@@ -12,7 +12,10 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional
 
-from compatibility import check_all_games, check_single_game, load_games
+try:
+    from .compatibility import check_all_games, check_single_game, load_games
+except ImportError:
+    from compatibility import check_all_games, check_single_game, load_games
 
 
 def _fmt_gb(b: Optional[float]) -> str:
@@ -26,18 +29,23 @@ def _build_system_summary(hw: Dict[str, Any], metrics: Dict[str, Any]) -> str:
     gpu = hw.get("primaryGpu") or {}
     mem = metrics.get("memory") or {}
     cpu_util = (metrics.get("cpu", {}).get("utilization") or {}).get("value")
-    gpu_util = (metrics.get("gpu") or {}).get("utilization", {}).get("value")
+    gpu_util = ((metrics.get("gpu") or {}).get("utilization") or {}).get("value")
     cpu_temp = (metrics.get("cpu", {}).get("temperature") or {}).get("value")
-    gpu_temp = (metrics.get("gpu") or {}).get("temperature", {}).get("value")
-    return (
-        f"CPU: {cpu.get('name', 'Unknown')} ({cpu.get('cores', '?')}C/{cpu.get('threads', '?')}T, "
-        f"tier {cpu.get('tier', {}).get('score', '?')}/100, load {cpu_util if cpu_util is not None else 'N/A'}%, "
-        f"temp {f'{cpu_temp}°C' if cpu_temp is not None else 'Unavailable'})\n"
-        f"GPU: {gpu.get('name', 'Unknown')} ({gpu.get('type', '?')}, VRAM {gpu.get('vramMB', 'Unknown')} MB, "
-        f"tier {gpu.get('tier', {}).get('score', '?')}/100, load {gpu_util if gpu_util is not None else 'N/A'}%, "
-        f"temp {f'{gpu_temp}°C' if gpu_temp is not None else 'Unavailable'})\n"
+    gpu_temp = ((metrics.get("gpu") or {}).get("temperature") or {}).get("value")
+    ram_line = (
         f"RAM: {_fmt_gb(mem.get('usedBytes'))} used / {_fmt_gb(mem.get('totalBytes'))} total "
-        f"({mem.get('percent', '?')}%, {_fmt_gb(mem.get('availableBytes'))} available)\n"
+        f"({mem.get('percent')}% , {_fmt_gb(mem.get('availableBytes'))} available)"
+        if mem.get("usedBytes") is not None and mem.get("percent") is not None
+        else f"RAM: {_fmt_gb(mem.get('totalBytes'))} total (live usage unavailable in web mode)"
+    )
+    return (
+        f"CPU: {cpu.get('name', 'Unknown')} ({cpu.get('cores') or '?'}C/{cpu.get('threads') or '?'}T, "
+        f"tier {cpu.get('tier', {}).get('score', '?')}/100, load {f'{cpu_util}%' if cpu_util is not None else 'Unavailable'}, "
+        f"temp {f'{cpu_temp}°C' if cpu_temp is not None else 'Unavailable'})\n"
+        f"GPU: {gpu.get('name', 'Unknown')} ({gpu.get('type', '?')}, VRAM {gpu.get('vramMB') or 'Unknown'} MB, "
+        f"tier {gpu.get('tier', {}).get('score', '?')}/100, load {f'{gpu_util}%' if gpu_util is not None else 'Unavailable'}, "
+        f"temp {f'{gpu_temp}°C' if gpu_temp is not None else 'Unavailable'})\n"
+        f"{ram_line}\n"
         f"Storage free: {_fmt_gb((metrics.get('storage') or {}).get('freeBytes'))}\n"
         f"OS: {(hw.get('os') or {}).get('name', 'Windows')}"
     )

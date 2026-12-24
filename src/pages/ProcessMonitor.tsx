@@ -12,7 +12,7 @@ import { getApi } from '../lib/api';
 import type { ProcessItem } from '../types';
 
 export const ProcessMonitor: React.FC = () => {
-  const { backendStatus, monitoring, pushToast } = useApp();
+  const { backendStatus, monitoring, pushToast, isDesktop } = useApp();
   const [processes, setProcesses] = useState<ProcessItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [sortBy, setSortBy] = useState<'cpu' | 'memory' | 'name'>('cpu');
@@ -35,12 +35,12 @@ export const ProcessMonitor: React.FC = () => {
   }, [sortBy]);
 
   useEffect(() => {
-    if (backendStatus !== 'online') return;
+    if (!isDesktop || backendStatus !== 'online') return;
     load();
     if (!monitoring) return;
     const id = setInterval(load, 2500);
     return () => clearInterval(id);
-  }, [backendStatus, monitoring, load]);
+  }, [isDesktop, backendStatus, monitoring, load]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -54,6 +54,21 @@ export const ProcessMonitor: React.FC = () => {
       );
     });
   }, [processes, search, hideSystem]);
+
+  if (!isDesktop) {
+    return (
+      <div className="ga-card max-w-2xl space-y-3 animate-fade-in-up">
+        <div className="flex items-center gap-2 text-sky-300 font-display-gaming text-xl font-bold">
+          <ShieldAlert className="w-5 h-5" />
+          Process Monitor Requires Windows Desktop App
+        </div>
+        <p className="text-xs text-slate-300 leading-relaxed">
+          For security, web browsers cannot list or terminate operating system processes on your computer.
+          Use the <strong className="text-slate-200">GameAssist Windows Desktop app (.exe)</strong> to inspect active background processes safely.
+        </p>
+      </div>
+    );
+  }
 
   async function handleConfirmTerminate(force = false) {
     if (!confirmTarget) return;

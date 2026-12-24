@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from typing import Any, Dict, List, Optional
 
 
 def _db_path() -> str:
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "database", "games.json")
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, "database", "games.json")
 
 
 def load_games() -> List[Dict[str, Any]]:

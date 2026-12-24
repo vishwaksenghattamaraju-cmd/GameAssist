@@ -1,0 +1,476 @@
+"""Portable FastAPI HTTP backend for the hosted GameAssist web application.
+
+Runs cleanly on Linux hosts (Render) without any Windows-only dependencies
+(no wmi, no pywin32, no psutil host inspection). Uses user-provided PC
+specifications and reuses shared compatibility, analysis, and assistant logic.
+
+Start from repo root:
+    uvicorn backend.api:app --host 0.0.0.0 --port $PORT
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from collections import defaultdict, deque
+from typing import Any, Deque, Dict, List, Literal, Optional
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from backend.analyzer import analyze_performance
+from backend.assistant import ask_assistant
+from backend.compatibility import check_all_games, check_single_game, load_games
+from backend.tiers import (
+    detect_gpu_vendor,
+    estimate_cpu_tier,
+    estimate_gpu_tier,
+    infer_vram_mb,
+    is_integrated_gpu,
+)
+
+APP_VERSION = "1.0.0"
+MAX_REQUEST_BYTES = 1 * 1024 * 1024  # 1 MB max body size
+RATE_LIMIT_PER_MIN = max(10, int(os.getenv("GAMEASSIST_RATE_LIMIT_PER_MIN", "120")))
+
+DEFAULT_ALLOWED_ORIGINS = [
+    "https://gamevoid-seven.vercel.app",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+]
+
+
+def _get_allowed_origins() -> List[str]:
+    extra = os.getenv("GAMEASSIST_CORS_ORIGINS", "")
+    origins = list(DEFAULT_ALLOWED_ORIGINS)
+    for item in extra.split(","):
+        cleaned = item.strip().rstrip("/")
+        if cleaned and cleaned != "*" and cleaned not in origins:
+            origins.append(cleaned)
+    return origins
+
+
+def _get_ai_config() -> Dict[str, Any]:
+    enabled = os.getenv("GAMEASSIST_AI_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+    endpoint = os.getenv("GAMEASSIST_AI_ENDPOINT", "https://api.openai.com/v1/chat/completions").strip()
+    model = os.getenv("GAMEASSIST_AI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
+    api_key = os.getenv("GAMEASSIST_AI_API_KEY", "").strip()
+    return {
+        "enabled": enabled and bool(api_key) and endpoint.startswith("https://"),
+        "endpoint": endpoint,
+        "model": model,
+        "apiKey": api_key,
+    }
+
+
+app = FastAPI(
+    title="GameAssist API",
+    description=(
+        "Cloud-hosted HTTP API for the GameAssist web application. "
+        "Evaluates game compatibility, safe optimization recommendations, and AI assistance "
+        "using user-provided PC specifications (never probes the server host)."
+    ),
+    version=APP_VERSION,
+    docs_url="/docs",
+    redoc_url="/redoc",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_get_allowed_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept"],
+    max_age=600,
+)
+
+# Simple in-memory sliding-window rate limiter per client IP
+_rate_buckets: Dict[str, Deque[float]] = defaultdict(deque)
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    # Skip size/rate checks for CORS preflight & health probe
+    if request.method != "OPTIONS" and request.url.path != "/api/health":
+        # Content-Length guard
+        cl = request.headers.get("content-length")
+        if cl and cl.isdigit() and int(cl) > MAX_REQUEST_BYTES:
+            return JSONResponse(
+                status_code=413,
+                content={"error": "Request payload is too large (max 1 MB)."},
+            )
+
+        # Rate limit guard
+        client_ip = (request.client.host if request.client else "unknown") or "unknown"
+        now = time.monotonic()
+        bucket = _rate_buckets[client_ip]
+        while bucket and now - bucket[0] > 60.0:
+            bucket.popleft()
+        if len(bucket) >= RATE_LIMIT_PER_MIN:
+            return JSONResponse(
+                status_code=429,
+                content={"error": "Too many requests. Please wait a moment and try again."},
+            )
+        bucket.append(now)
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
+@app.exception_handler(Exception)
+async def safe_exception_handler(_request: Request, _exc: Exception):
+    # Never expose internal tracebacks in HTTP responses
+    return JSONResponse(
+        status_code=500,
+        content={"error": "An unexpected server error occurred. Please try again."},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Request Models (Pydantic)
+# ---------------------------------------------------------------------------
+class UserHardwareSpec(BaseModel):
+    cpu: str = Field(..., min_length=2, max_length=160, description="CPU model name, e.g. Intel Core i5-12400F")
+    gpu: str = Field(..., min_length=2, max_length=160, description="GPU model name, e.g. NVIDIA GeForce RTX 3060")
+    vramMB: Optional[int] = Field(default=None, ge=128, le=131072, description="Optional VRAM in MB")
+    ramGB: float = Field(..., gt=0.5, le=2048, description="System RAM capacity in GB")
+    storageGB: float = Field(..., ge=0, le=100000, description="Available free storage in GB")
+    storageType: Literal["NVMe SSD", "SSD", "HDD", "Unknown"] = Field(default="SSD")
+    os: str = Field(default="Windows 11 64-bit", min_length=2, max_length=80)
+    cpuCores: Optional[int] = Field(default=None, ge=1, le=256)
+    cpuThreads: Optional[int] = Field(default=None, ge=1, le=512)
+
+
+class CompatibilityCheckRequest(BaseModel):
+    hardware: UserHardwareSpec
+    gameId: Optional[str] = Field(default=None, max_length=80)
+    query: str = Field(default="", max_length=120)
+
+
+class AssistantChatRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=2000)
+    hardware: Optional[UserHardwareSpec] = None
+
+
+# ---------------------------------------------------------------------------
+# Helpers — strictly derived from user-provided specs (never server host!)
+# ---------------------------------------------------------------------------
+def _build_hardware_from_spec(spec: UserHardwareSpec) -> Dict[str, Any]:
+    cpu_tier = estimate_cpu_tier(spec.cpu, spec.cpuCores, spec.cpuThreads, None)
+    vendor = detect_gpu_vendor(spec.gpu)
+    integrated = is_integrated_gpu(spec.gpu, vendor)
+    vram_mb = spec.vramMB if spec.vramMB is not None else infer_vram_mb(spec.gpu, integrated)
+    gpu_tier = estimate_gpu_tier(spec.gpu, vram_mb, vendor, integrated)
+
+    ram_bytes = int(spec.ramGB * (1024 ** 3))
+    free_bytes = int(spec.storageGB * (1024 ** 3))
+    has_ssd = spec.storageType in ("NVMe SSD", "SSD")
+
+    gpu_obj = {
+        "id": "user-gpu-0",
+        "index": 0,
+        "nvidiaIndex": None,
+        "name": spec.gpu.strip(),
+        "vendor": vendor,
+        "type": "Integrated" if integrated else "Dedicated",
+        "isIntegrated": integrated,
+        "vramMB": vram_mb,
+        "vramSource": "User-provided" if spec.vramMB is not None else ("Inferred from model name" if vram_mb else None),
+        "tier": gpu_tier,
+    }
+
+    return {
+        "source": "user-provided",
+        "hostname": "Web Profile (User Input)",
+        "cpu": {
+            "name": spec.cpu.strip(),
+            "vendor": "Unknown",
+            "cores": spec.cpuCores,
+            "threads": spec.cpuThreads,
+            "tier": cpu_tier,
+        },
+        "gpus": [gpu_obj],
+        "primaryGpu": gpu_obj,
+        "hasMultiGpu": False,
+        "memory": {
+            "totalBytes": ram_bytes,
+            "installedBytes": ram_bytes,
+            "totalGB": round(spec.ramGB, 2),
+        },
+        "storage": {
+            "totalBytes": free_bytes,
+            "freeBytes": free_bytes,
+            "usedBytes": 0,
+            "hasSSD": has_ssd,
+            "volumes": [{"device": "User Storage", "freeBytes": free_bytes, "totalBytes": free_bytes}],
+            "physicalDisks": [{"model": spec.storageType, "mediaType": spec.storageType, "sizeBytes": free_bytes}],
+        },
+        "os": {"name": spec.os.strip(), "version": "", "build": "", "architecture": "64-bit"},
+    }
+
+
+def _empty_web_metrics(hardware: Dict[str, Any]) -> Dict[str, Any]:
+    """Honest placeholder metrics structure containing None — zero fake readings."""
+    free_bytes = (hardware.get("storage") or {}).get("freeBytes", 0)
+    total_ram = (hardware.get("memory") or {}).get("totalBytes")
+    return {
+        "cpu": {
+            "utilization": {"value": None, "available": False, "reason": "Live CPU monitoring requires the Windows desktop app."},
+            "clockMHz": {"value": None, "available": False, "reason": "Live CPU clock requires the Windows desktop app."},
+            "temperature": {"value": None, "available": False, "reason": "Live CPU temperature requires the Windows desktop app."},
+        },
+        "gpu": {
+            "utilization": {"value": None, "available": False, "reason": "Live GPU monitoring requires the Windows desktop app."},
+            "temperature": {"value": None, "available": False, "reason": "Live GPU temperature requires the Windows desktop app."},
+            "vramUsedMB": {"value": None, "available": False, "reason": "Live VRAM usage requires the Windows desktop app."},
+            "vramPercent": {"value": None, "available": False, "reason": "Live VRAM usage requires the Windows desktop app."},
+            "vramTotalMB": (hardware.get("primaryGpu") or {}).get("vramMB"),
+        },
+        "memory": {
+            "totalBytes": total_ram,
+            "usedBytes": None,
+            "availableBytes": None,
+            "percent": None,
+        },
+        "storage": {
+            "freeBytes": free_bytes,
+            "volumes": [],
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+@app.get("/api/health")
+def health():
+    ai_cfg = _get_ai_config()
+    return {
+        "status": "ok",
+        "service": "GameAssist Web API",
+        "version": APP_VERSION,
+        "mode": "web",
+        "gamesCount": len(load_games()),
+        "aiConfigured": ai_cfg["enabled"],
+        "liveHardwareMonitoring": False,
+    }
+
+
+@app.get("/api/games")
+def list_games(query: str = Query(default="", max_length=120)):
+    games = load_games()
+    q = query.strip().lower()
+    if q:
+        games = [
+            g for g in games
+            if q in g["title"].lower()
+            or q in g.get("genre", "").lower()
+            or q in g.get("developer", "").lower()
+        ]
+    return {"count": len(games), "games": games}
+
+
+@app.get("/api/games/{game_id}")
+def get_game(game_id: str):
+    games = load_games()
+    found = next((g for g in games if g["id"].lower() == game_id.strip().lower()), None)
+    if not found:
+        raise HTTPException(status_code=404, detail=f"Game '{game_id}' was not found.")
+    return {"game": found}
+
+
+@app.get("/api/system/requirements")
+def system_requirements_schema():
+    return {
+        "source": "user-provided",
+        "fields": [
+            {"name": "cpu", "label": "CPU Model", "type": "string", "required": True, "example": "Intel Core i5-12400F"},
+            {"name": "gpu", "label": "GPU Model", "type": "string", "typeHint": "Dedicated or Integrated", "required": True, "example": "NVIDIA GeForce RTX 3060"},
+            {"name": "vramMB", "label": "VRAM (MB)", "type": "number", "required": False, "example": 12288},
+            {"name": "ramGB", "label": "System RAM (GB)", "type": "number", "required": True, "example": 16},
+            {"name": "storageGB", "label": "Available Storage (GB)", "type": "number", "required": True, "example": 150},
+            {"name": "storageType", "label": "Storage Type", "type": "select", "options": ["NVMe SSD", "SSD", "HDD", "Unknown"]},
+            {"name": "os", "label": "Operating System", "type": "select", "options": ["Windows 11 64-bit", "Windows 10 64-bit", "Linux 64-bit", "macOS"]},
+        ],
+        "browserHintsSupported": ["navigator.hardwareConcurrency (logical threads)", "navigator.deviceMemory (coarse RAM hint on Chromium)"],
+        "desktopOnlyFeatures": [
+            "Automatic Windows CPU, GPU, RAM, DIMM, and disk detection",
+            "Live CPU/GPU utilization, clocks, VRAM, and temperatures",
+            "Running background process monitor and safe task closing",
+            "Local game library executable launching with native icon extraction",
+        ],
+        "note": "Web mode never probes the cloud server's hardware. Enter your own PC specs for accurate compatibility checks.",
+    }
+
+
+@app.post("/api/compatibility/check")
+def compatibility_check(body: CompatibilityCheckRequest):
+    hw = _build_hardware_from_spec(body.hardware)
+    if body.gameId:
+        single = check_single_game(body.gameId, hw)
+        if not single:
+            raise HTTPException(status_code=404, detail=f"Game '{body.gameId}' was not found.")
+        return {"source": "user-provided", "hardwareSummary": hw, "result": single}
+    results = check_all_games(hw, query=body.query)
+    return {"source": "user-provided", "hardwareSummary": hw, "count": len(results), "results": results}
+
+
+@app.post("/api/assistant/chat")
+def assistant_chat(body: AssistantChatRequest):
+    q = body.question.strip()
+    if not q:
+        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+
+    ai_cfg = _get_ai_config()
+
+    if body.hardware:
+        hw = _build_hardware_from_spec(body.hardware)
+        metrics = _empty_web_metrics(hw)
+        analysis = analyze_performance(hw, metrics, [])
+    else:
+        hw = {
+            "cpu": {"name": "Not provided yet", "tier": {"score": 0, "label": "Unknown"}},
+            "primaryGpu": {"name": "Not provided yet", "vramMB": None, "isIntegrated": False, "tier": {"score": 0, "label": "Unknown"}},
+            "memory": {"totalBytes": None, "totalGB": 0},
+            "storage": {"freeBytes": None, "volumes": [], "hasSSD": True},
+            "os": {"name": "Not provided yet"},
+        }
+        metrics = _empty_web_metrics(hw)
+        analysis = {"score": 0, "healthLabel": "Enter your PC specs for tailored analysis"}
+
+    # If user asks live telemetry questions without desktop app, give an honest clear answer
+    low = q.lower()
+    if not ai_cfg["enabled"] and any(
+        k in low for k in ("why is my cpu usage", "current cpu", "current gpu", "how hot", "temperature right now", "live usage")
+    ):
+        return {
+            "mode": "local",
+            "source": "web",
+            "reply": (
+                "Live CPU/GPU utilization, temperatures, and running process readings are **unavailable in the browser version** "
+                "because browsers cannot safely inspect your local Windows system.\n\n"
+                "For real-time monitoring, download and run the **GameAssist Windows Desktop app (.exe)**. "
+                "On this website, you can still enter your PC specs to check **Game Compatibility**, get **Safe Optimization Tips**, "
+                "and ask questions about which games suit your build!"
+            ),
+        }
+
+    # If user hasn't entered hardware specs yet and asks a hardware-specific local question
+    if not body.hardware and not ai_cfg["enabled"] and any(
+        k in low for k in ("can my pc run", "suitable for my pc", "which games", "limiting", "bottleneck", "how much ram", "is my gpu")
+    ):
+        return {
+            "mode": "local",
+            "source": "web",
+            "reply": (
+                "I don't have your PC specifications yet — browsers can't automatically detect your exact CPU/GPU/VRAM.\n\n"
+                "Enter your **CPU, GPU, RAM, and available storage** in the **Hardware Specs** panel (on **Dashboard** or **Game Compatibility**), "
+                "and I'll give you accurate compatibility verdicts and tailored recommendations!"
+            ),
+        }
+
+    reply = ask_assistant(
+        question=q,
+        hw=hw,
+        metrics=metrics,
+        processes=[],
+        analysis=analysis,
+        ai_config=ai_cfg if ai_cfg["enabled"] else None,
+    )
+    reply["source"] = "web"
+    return reply
+
+
+@app.get("/api/recommendations")
+def get_recommendations(
+    cpu: Optional[str] = Query(default=None, max_length=160),
+    gpu: Optional[str] = Query(default=None, max_length=160),
+    vramMB: Optional[int] = Query(default=None, ge=128, le=131072),
+    ramGB: Optional[float] = Query(default=None, gt=0.5, le=2048),
+    storageGB: Optional[float] = Query(default=None, ge=0, le=100000),
+    storageType: Literal["NVMe SSD", "SSD", "HDD", "Unknown"] = Query(default="SSD"),
+    os_name: str = Query(default="Windows 11 64-bit", alias="os", max_length=80),
+):
+    if cpu and gpu and ramGB is not None and storageGB is not None:
+        spec = UserHardwareSpec(
+            cpu=cpu,
+            gpu=gpu,
+            vramMB=vramMB,
+            ramGB=ramGB,
+            storageGB=storageGB,
+            storageType=storageType,
+            os=os_name,
+        )
+        hw = _build_hardware_from_spec(spec)
+        metrics = _empty_web_metrics(hw)
+        analysis = analyze_performance(hw, metrics, [])
+        return {
+            "source": "user-provided",
+            "liveTelemetryAvailable": False,
+            **analysis,
+        }
+
+    # General safe baseline optimization guidance (zero fake specs or measurements)
+    return {
+        "source": "general-guidance",
+        "liveTelemetryAvailable": False,
+        "score": None,
+        "healthLabel": "General Safe Gaming Guidance",
+        "bottleneckNote": (
+            "Enter your PC specifications to receive hardware-specific analysis, or run the GameAssist Windows Desktop app "
+            "for live CPU/GPU bottleneck estimation."
+        ),
+        "safetyNote": (
+            "GameAssist only recommends safe, reversible actions. It never performs automatic overclocking, "
+            "voltage changes, registry edits, or automatic process termination."
+        ),
+        "findings": [],
+        "recommendations": [
+            {
+                "id": "gpu-drivers",
+                "priority": "high",
+                "category": "Maintenance",
+                "title": "Keep official GPU drivers up to date",
+                "detail": "Download drivers directly from NVIDIA, AMD, or Intel for game-day fixes and stability improvements.",
+                "impact": "Improves compatibility and prevents crashes in newer releases.",
+            },
+            {
+                "id": "upscaling-shadows",
+                "priority": "medium",
+                "category": "In-Game Settings",
+                "title": "Lower shadows & enable upscaling (FSR / DLSS / XeSS)",
+                "detail": "Shadows, volumetric fog, and ray tracing have the largest GPU cost for modest visual differences.",
+                "impact": "Meaningfully raises frame rate on most GPUs.",
+            },
+            {
+                "id": "bg-apps",
+                "priority": "medium",
+                "category": "Background Load",
+                "title": "Close unused heavy apps before gaming",
+                "detail": "Extra browser tabs, updaters, and recording tools consume RAM and CPU threads.",
+                "impact": "Reduces stutters and improves frame pacing.",
+            },
+            {
+                "id": "storage-headroom",
+                "priority": "low",
+                "category": "Storage",
+                "title": "Keep 15–20% free disk space on your game drive",
+                "detail": "SSDs and shader caches slow down when drives are nearly full.",
+                "impact": "Sustains faster loading and smoother texture streaming.",
+            },
+            {
+                "id": "game-mode-cap",
+                "priority": "low",
+                "category": "In-Game Settings",
+                "title": "Enable Windows Game Mode & cap FPS to your monitor refresh rate",
+                "detail": "Reduces unnecessary GPU heat, fan noise, and power draw.",
+                "impact": "More consistent frame pacing and lower thermals.",
+            },
+        ],
+    }

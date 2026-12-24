@@ -14,12 +14,27 @@ import { formatRelativeTime } from '../lib/format';
 import type { LibraryGame } from '../types';
 
 export const GameLibrary: React.FC = () => {
-  const { library, setLibrary, pushToast, updateSettings } = useApp();
+  const { library, setLibrary, pushToast, updateSettings, isDesktop } = useApp();
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<LibraryGame | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<LibraryGame | null>(null);
   const [launchingId, setLaunchingId] = useState<string | null>(null);
+
+  if (!isDesktop) {
+    return (
+      <div className="ga-card max-w-2xl space-y-3 animate-fade-in-up">
+        <div className="flex items-center gap-2 text-sky-300 font-display-gaming text-xl font-bold">
+          <Gamepad2 className="w-5 h-5" />
+          Local Game Library Requires Windows Desktop App
+        </div>
+        <p className="text-xs text-slate-300 leading-relaxed">
+          Browsers cannot browse local `.exe` paths, extract native Windows executable icons, or launch desktop games directly.
+          Run <strong className="text-slate-200">GameAssist for Windows (.exe)</strong> to manage and launch installed games.
+        </p>
+      </div>
+    );
+  }
 
   const filtered = library.filter((g) => {
     const q = search.trim().toLowerCase();

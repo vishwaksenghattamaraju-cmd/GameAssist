@@ -8,8 +8,9 @@ import {
   Server,
   Zap,
 } from 'lucide-react';
+import { WebHardwareForm } from '../components/WebHardwareForm';
 import { useApp } from '../context/AppContext';
-import { getApi } from '../lib/api';
+import { getApi, getBrowserDetectedHints } from '../lib/api';
 import { formatClock, formatStorageGB, formatUptime } from '../lib/format';
 
 const SpecRow: React.FC<{ label: string; value: string | number | null | undefined }> = ({ label, value }) => (
@@ -22,7 +23,31 @@ const SpecRow: React.FC<{ label: string; value: string | number | null | undefin
 );
 
 export const HardwareDetails: React.FC = () => {
-  const { hardware, metrics, settings, pushToast } = useApp();
+  const { hardware, metrics, settings, pushToast, isDesktop, webSpec, saveWebHardwareSpec, clearWebHardwareSpec } = useApp();
+
+  if (!isDesktop) {
+    const hints = getBrowserDetectedHints();
+    return (
+      <div className="space-y-5 animate-fade-in-up">
+        <WebHardwareForm initial={webSpec} onSave={saveWebHardwareSpec} onClear={clearWebHardwareSpec} />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="ga-card">
+            <h3 className="font-display-gaming text-lg font-bold text-white mb-3">Browser-Detected Hints (Approximate)</h3>
+            <SpecRow label="Logical Threads (navigator.hardwareConcurrency)" value={hints.logicalThreads} />
+            <SpecRow label="Device Memory Cap (navigator.deviceMemory)" value={hints.approxRamGB ? `~${hints.approxRamGB} GB` : null} />
+            <SpecRow label="Browser Platform" value={hints.platform} />
+          </div>
+          <div className="ga-card">
+            <h3 className="font-display-gaming text-lg font-bold text-white mb-3">Desktop-Only Detection</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Exact CPU/GPU model names, 64-bit VRAM, RAM DIMM modules, SSD/NVMe media types, motherboard/BIOS details,
+              and live sensor readings require the <strong className="text-slate-200">GameAssist Windows Desktop app (.exe)</strong>.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!hardware) {
     return <div className="ga-card text-sm text-slate-400">Scanning Windows hardware specifications...</div>;

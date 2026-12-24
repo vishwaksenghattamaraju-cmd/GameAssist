@@ -15,7 +15,7 @@ import { ProcessMonitor } from './pages/ProcessMonitor';
 import { Settings } from './pages/Settings';
 
 const MainShell: React.FC = () => {
-  const { page, backendStatus, backendError, refreshHardware, settings } = useApp();
+  const { page, backendStatus, backendError, refreshHardware, settings, isDesktop } = useApp();
 
   const renderPage = () => {
     switch (page) {
@@ -77,7 +77,9 @@ const MainShell: React.FC = () => {
                 <div className="flex items-start gap-3">
                   <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
                   <div>
-                    <h3 className="text-sm font-semibold text-rose-200">Monitoring Backend Connection Error</h3>
+                    <h3 className="text-sm font-semibold text-rose-200">
+                    {isDesktop ? 'Monitoring Backend Connection Error' : 'Web API Connection Error'}
+                  </h3>
                     <p className="text-xs text-slate-300 mt-0.5 font-mono break-all">{backendError}</p>
                   </div>
                 </div>

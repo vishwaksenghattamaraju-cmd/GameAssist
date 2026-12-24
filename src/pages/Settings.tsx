@@ -192,7 +192,18 @@ export const Settings: React.FC = () => {
         </div>
       </div>
 
-      {/* Optional External AI */}
+      {/* Optional External AI (Desktop stores locally; Web uses server-side Render env vars) */}
+      {!isElectron ? (
+        <div className="ga-card space-y-2">
+          <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
+            <Bot className="w-4 h-4 text-sky-400" />
+            AI Assistant Security (Web Mode)
+          </h3>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            In Web Mode, AI requests are routed securely through the GameAssist FastAPI backend. API keys are never entered in or exposed to the browser — configure <code className="font-mono text-accent-soft">GAMEASSIST_AI_*</code> variables on your Render service.
+          </p>
+        </div>
+      ) : (
       <div className="ga-card space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
@@ -240,6 +251,7 @@ export const Settings: React.FC = () => {
           </button>
         </div>
       </div>
+      )}
 
       {/* Data Storage & Reset */}
       <div className="ga-card space-y-4">

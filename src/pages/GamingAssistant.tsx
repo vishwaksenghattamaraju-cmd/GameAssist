@@ -76,7 +76,7 @@ function renderSimpleMarkdown(text: string): React.ReactNode {
 }
 
 export const GamingAssistant: React.FC = () => {
-  const { settings, setPage } = useApp();
+  const { settings, setPage, isDesktop, webSpec, webAiConfigured } = useApp();
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -98,7 +98,7 @@ export const GamingAssistant: React.FC = () => {
     setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
 
     try {
-      const res = await getApi().askAssistant(q);
+      const res = await getApi().askAssistant(q, isDesktop ? undefined : webSpec);
       setMessages((prev) => [
         ...prev,
         {
@@ -130,7 +130,23 @@ export const GamingAssistant: React.FC = () => {
       {/* Mode Banner */}
       <div className="ga-card py-2.5 px-4 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 text-xs">
-          {settings.externalAI.enabled && settings.externalAI.apiKey ? (
+          {!isDesktop ? (
+            webAiConfigured ? (
+              <>
+                <Wifi className="w-4 h-4 text-sky-400" />
+                <span className="text-slate-200">
+                  Mode: <strong className="text-sky-300">Cloud AI via GameAssist API</strong> · Keys stay securely on the server
+                </span>
+              </>
+            ) : (
+              <>
+                <WifiOff className="w-4 h-4 text-emerald-400" />
+                <span className="text-slate-200">
+                  Mode: <strong className="text-emerald-300">Rule-Based Web Assistant</strong> · Uses your entered specs (set server AI key on Render for LLM chat)
+                </span>
+              </>
+            )
+          ) : settings.externalAI.enabled && settings.externalAI.apiKey ? (
             <>
               <Wifi className="w-4 h-4 text-sky-400" />
               <span className="text-slate-200">

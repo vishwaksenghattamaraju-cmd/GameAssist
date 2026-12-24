@@ -3,7 +3,10 @@ node_modules/
 
 # Build outputs & packaged binaries
 dist/
+dist-web/
 release/
+build/
+backend/bin/
 
 # Python cache & tests
 __pycache__/
