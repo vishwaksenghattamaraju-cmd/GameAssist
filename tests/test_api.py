@@ -394,7 +394,10 @@ class TestWebApiEndpoints:
         monkeypatch.setenv("GAMEASSIST_AI_ENABLED", "true")
         monkeypatch.setenv("GEMINI_API_KEY", "AIza-TEST-RETRY-SECRET")
         monkeypatch.setenv("GAMEASSIST_AI_MODEL", "gemini-helium")
-        monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", "60")
+        monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", "35")
+        monkeypatch.setenv("GEMINI_TOTAL_BUDGET_SECONDS", "50")
+        monkeypatch.setenv("GEMINI_MAX_OUTPUT_TOKENS", "900")
+        monkeypatch.setenv("GEMINI_THINKING_LEVEL", "low")
         monkeypatch.setenv("GEMINI_MAX_RETRIES", "1")
         monkeypatch.setenv("GEMINI_RETRY_DELAY_SECONDS", "0.2")
 
@@ -416,22 +419,23 @@ class TestWebApiEndpoints:
             monkeypatch.setitem(sys.modules, "google", types.SimpleNamespace(genai=fake_genai))
             monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
 
-        # 1. Slow response succeeds on first attempt with 60s timeout + duration logged
+        # 1. Slow 10-game recommendation succeeds on first attempt with bounded timeout, generation_config & timing logs
         slow_calls = []
 
         def slow_ok(**kwargs):
             slow_calls.append(kwargs)
             time.sleep(0.05)
-            return types.SimpleNamespace(output_text="Slow but valid Gemini response.")
+            return types.SimpleNamespace(output_text="1. Minecraft\n2. VALORANT\n3. Terraria")
 
         _install_fake(slow_ok)
         with caplog.at_level(logging.INFO, logger="gameassist.assistant"):
-            r_slow = client.post("/api/assistant/chat", json={"question": "Can my PC run GTA V?", "hardware": hw_payload})
+            r_slow = client.post("/api/assistant/chat", json={"question": "Recommend 10 games for my PC", "hardware": hw_payload})
         assert r_slow.status_code == 200
         assert r_slow.json()["mode"] == "external"
         assert len(slow_calls) == 1
-        assert slow_calls[0]["timeout"] == 60.0
-        assert "duration_ms=" in caplog.text
+        assert slow_calls[0]["timeout"] <= 35.0
+        assert slow_calls[0]["generation_config"] == {"max_output_tokens": 900, "thinking_level": "low"}
+        assert "gemini_duration_ms=" in caplog.text
         assert "AIza-TEST-RETRY-SECRET" not in caplog.text
 
         # 2. Transient timeout -> 1 controlled retry -> succeeds, preserving hardware on both attempts
@@ -578,6 +582,44 @@ class TestWebApiEndpoints:
         assert "62.0°C" in captured["sys"]
         assert "5120/12288 MB used" in captured["sys"]
         assert "71.2%" in captured["sys"]
+
+    def test_lifecycle_timing_logs_and_budget_stops_retry(self, client, monkeypatch, caplog):
+        import logging
+        import types
+
+        monkeypatch.setenv("GAMEASSIST_AI_PROVIDER", "gemini")
+        monkeypatch.setenv("GAMEASSIST_AI_ENABLED", "true")
+        monkeypatch.setenv("GEMINI_API_KEY", "AIza-TEST-BUDGET-KEY")
+        monkeypatch.setenv("GEMINI_TIMEOUT_SECONDS", "35")
+        monkeypatch.setenv("GEMINI_TOTAL_BUDGET_SECONDS", "35")  # no extra budget for retry
+        monkeypatch.setenv("GEMINI_MAX_RETRIES", "1")
+
+        # When first call takes longer than remaining budget threshold, retry must NOT fire
+        calls = []
+
+        def _fake_create(**kwargs):
+            calls.append(kwargs)
+            raise TimeoutError("timed out")
+
+        class _FakeClient:
+            def __init__(self, api_key=None):
+                self.interactions = types.SimpleNamespace(create=_fake_create)
+
+        fake_genai = types.SimpleNamespace(Client=_FakeClient)
+        monkeypatch.setitem(sys.modules, "google", types.SimpleNamespace(genai=fake_genai))
+        monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
+
+        with caplog.at_level(logging.INFO, logger="gameassist.api"):
+            r = client.post(
+                "/api/assistant/chat",
+                json={"question": "Recommend 10 games for my PC", "hardware": None},
+            )
+        assert r.status_code == 200
+        assert r.json()["mode"] == "local"
+        assert "outcome=local_fallback" in caplog.text
+        assert "telemetry_duration_ms=" in caplog.text
+        assert "request_duration_ms=" in caplog.text
+        assert "AIza-TEST-BUDGET-KEY" not in caplog.text
 
     def test_oversize_request_keeps_cors_header(self, client):
         big_body = '{"question":"' + ("a" * (1024 * 1024 + 50)) + '"}'

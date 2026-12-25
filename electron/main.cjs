@@ -169,7 +169,7 @@ function registerIpc() {
         question: String(question || '').slice(0, 2000),
         aiConfig: settings.externalAI,
       },
-      95000
+      75000
     );
   });
 

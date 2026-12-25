@@ -249,9 +249,10 @@ async function webFetch<T>(path: string, init?: RequestInit, timeoutMs = 20000):
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error(
-        `Request to ${path} timed out after ${Math.round(timeoutMs / 1000)}s. The backend may still be waking up on Render — please retry.`
-      );
+      const hint = path.startsWith('/api/health')
+        ? 'The Render backend may still be waking up from sleep — please retry in a few seconds.'
+        : 'The AI response took too long — please retry or ask a shorter question.';
+      throw new Error(`Request to ${path} timed out after ${Math.round(timeoutMs / 1000)}s. ${hint}`);
     }
     throw new Error(
       `Unable to reach ${base}${path}. Confirm you are online and hard-refresh the app (Ctrl+Shift+R) if an older cached version is open.`
@@ -485,7 +486,7 @@ const webBridge: GameAssistBridge = {
   },
   askAssistant: async (question, spec, telemetry) => {
     // Use ?? so passing null never blocks falling back to saved specs in localStorage.
-    // Timeout exceeds the 60s backend Gemini timeout + 1 bounded retry (30s) + short delay.
+    // 75s exceeds the backend's 50s total Gemini time budget so backend fallback always arrives first.
     const active = spec ?? loadSavedWebSpec();
     const hints = getBrowserDetectedHints();
     const hasHints = Boolean(hints.logicalThreads || hints.approxRamGB || hints.gpuRendererHint || hints.platform);
@@ -500,7 +501,7 @@ const webBridge: GameAssistBridge = {
           telemetry: telemetry || null,
         }),
       },
-      95000
+      75000
     );
   },
   getLibrary: async () => [],

@@ -524,6 +524,7 @@ def _build_hardware_from_browser_hints(hints: BrowserHints) -> Dict[str, Any]:
 
 @app.post("/api/assistant/chat")
 def assistant_chat(body: AssistantChatRequest):
+    req_start = time.monotonic()
     q = body.question.strip()
     if not q:
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
@@ -537,16 +538,8 @@ def assistant_chat(body: AssistantChatRequest):
             or body.browserHints.gpuRendererHint
         )
     )
-    logger.info(
-        "Assistant chat request | provider=%s gemini_key_configured=%s model=%s hardware_provided=%s browser_hints_provided=%s telemetry_provided=%s",
-        ai_cfg["provider"],
-        str(ai_cfg["geminiKeyConfigured"]).lower(),
-        ai_cfg["model"],
-        str(body.hardware is not None).lower(),
-        str(has_hints).lower(),
-        str(body.telemetry is not None).lower(),
-    )
 
+    tel_start = time.monotonic()
     if body.hardware:
         hw = _build_hardware_from_spec(body.hardware)
         if body.browserHints and not hw["cpu"].get("threads") and body.browserHints.logicalThreads:
@@ -568,12 +561,20 @@ def assistant_chat(body: AssistantChatRequest):
         }
         metrics = _merge_telemetry(_empty_web_metrics(hw), body.telemetry)
         analysis = {"score": 0, "healthLabel": "Enter your PC specs for tailored analysis"}
+    telemetry_ms = int((time.monotonic() - tel_start) * 1000)
 
     # If user asks live telemetry questions without desktop app, give an honest clear answer
     low = q.lower()
     if not ai_cfg["enabled"] and any(
         k in low for k in ("why is my cpu usage", "current cpu", "current gpu", "how hot", "temperature right now", "live usage")
     ):
+        total_ms = int((time.monotonic() - req_start) * 1000)
+        logger.info(
+            "Assistant chat complete | provider=%s outcome=local_only telemetry_duration_ms=%d request_duration_ms=%d failure_reason=none",
+            ai_cfg["provider"],
+            telemetry_ms,
+            total_ms,
+        )
         return {
             "mode": "local",
             "source": "web",
@@ -590,6 +591,13 @@ def assistant_chat(body: AssistantChatRequest):
     if not body.hardware and not ai_cfg["enabled"] and any(
         k in low for k in ("can my pc run", "suitable for my pc", "which games", "limiting", "bottleneck", "how much ram", "is my gpu")
     ):
+        total_ms = int((time.monotonic() - req_start) * 1000)
+        logger.info(
+            "Assistant chat complete | provider=%s outcome=local_only telemetry_duration_ms=%d request_duration_ms=%d failure_reason=missing_specs",
+            ai_cfg["provider"],
+            telemetry_ms,
+            total_ms,
+        )
         return {
             "mode": "local",
             "source": "web",
@@ -607,6 +615,22 @@ def assistant_chat(body: AssistantChatRequest):
         processes=[],
         analysis=analysis,
         ai_config=ai_cfg if ai_cfg["enabled"] else None,
+    )
+    gemini_ms = reply.pop("geminiDurationMs", None)
+    total_ms = int((time.monotonic() - req_start) * 1000)
+    outcome = "external_ok" if reply.get("mode") == "external" else ("local_fallback" if reply.get("warning") else "local_only")
+    logger.info(
+        "Assistant chat complete | provider=%s gemini_key_configured=%s model=%s hardware_provided=%s browser_hints_provided=%s telemetry_provided=%s outcome=%s telemetry_duration_ms=%d gemini_duration_ms=%s request_duration_ms=%d",
+        ai_cfg["provider"],
+        str(ai_cfg["geminiKeyConfigured"]).lower(),
+        ai_cfg["model"],
+        str(body.hardware is not None).lower(),
+        str(has_hints).lower(),
+        str(body.telemetry is not None).lower(),
+        outcome,
+        telemetry_ms,
+        gemini_ms if gemini_ms is not None else "none",
+        total_ms,
     )
     reply["source"] = "web"
     return reply

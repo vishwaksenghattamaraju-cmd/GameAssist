@@ -8,8 +8,10 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
+import time
 import traceback
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 # Ensure backend directory is importable regardless of cwd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -85,15 +87,38 @@ class BackendServer:
         if action == "ask_assistant":
             question = str(params.get("question", "")).strip()
             ai_config = params.get("aiConfig")
-            metrics = self.monitor.sample()
-            self.last_metrics = metrics
-            proc_data = self.proc_monitor.list_processes(limit=40, sort_by="cpu")
-            analysis = analyze_performance(self.hardware, metrics, proc_data["processes"])
+            # Bound live telemetry collection so slow WMI/PDH/process scans never block AI responses
+            tel_box: Dict[str, Any] = {"metrics": self.last_metrics, "procs": []}
+            tel_start = time.monotonic()
+
+            def _gather() -> None:
+                try:
+                    m = self.monitor.sample()
+                    tel_box["metrics"] = m
+                    self.last_metrics = m
+                except Exception:
+                    pass
+                try:
+                    tel_box["procs"] = self.proc_monitor.list_processes(limit=40, sort_by="cpu").get("processes", [])
+                except Exception:
+                    pass
+
+            t = threading.Thread(target=_gather, daemon=True)
+            t.start()
+            t.join(timeout=2.5)
+            tel_ms = int((time.monotonic() - tel_start) * 1000)
+            if t.is_alive():
+                sys.stderr.write(f"[GameAssist] Telemetry fallback triggered after {tel_ms}ms; using cached metrics.\n")
+                sys.stderr.flush()
+
+            metrics = tel_box["metrics"]
+            procs: List[Dict[str, Any]] = tel_box["procs"]
+            analysis = analyze_performance(self.hardware, metrics, procs)
             return ask_assistant(
                 question=question,
                 hw=self.hardware,
                 metrics=metrics,
-                processes=proc_data["processes"],
+                processes=procs,
                 analysis=analysis,
                 ai_config=ai_config,
             )
