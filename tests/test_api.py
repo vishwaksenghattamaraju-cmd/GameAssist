@@ -433,7 +433,8 @@ class TestWebApiEndpoints:
         assert r_slow.status_code == 200
         assert r_slow.json()["mode"] == "external"
         assert len(slow_calls) == 1
-        assert slow_calls[0]["timeout"] <= 35.0
+        assert "timeout" not in slow_calls[0]  # preserves client-level httpx.Timeout per phase
+        assert slow_calls[0]["automatic_continuation"] is False
         assert slow_calls[0]["generation_config"] == {"max_output_tokens": 900, "thinking_level": "low"}
         assert "gemini_duration_ms=" in caplog.text
         assert "AIza-TEST-RETRY-SECRET" not in caplog.text
@@ -453,6 +454,8 @@ class TestWebApiEndpoints:
         assert r_retry.json()["mode"] == "external"
         assert r_retry.json()["reply"] == "Recovered on retry."
         assert len(retry_calls) == 2
+        assert "timeout" not in retry_calls[0]
+        assert retry_calls[1]["timeout"] <= 20.0
         assert "Intel Core i5-12400F" in retry_calls[0]["system_instruction"]
         assert "Intel Core i5-12400F" in retry_calls[1]["system_instruction"]
 
@@ -633,3 +636,60 @@ class TestWebApiEndpoints:
         )
         assert r.status_code == 413
         assert r.headers.get("access-control-allow-origin") == "https://gamevoid-seven.vercel.app"
+
+    def test_gemini_sdk_disables_hidden_retries_and_sets_phase_timeouts(self, monkeypatch):
+        """Regression: google-genai 3.12+ defaults to max_retries=4 and timeout=None."""
+        import httpx
+        from google import genai
+        import backend.assistant as assistant_mod
+
+        assistant_mod._GEMINI_CLIENT_CACHE.clear()
+        c = assistant_mod._get_gemini_client(
+            genai,
+            "AIza-DUMMY-NO-NETWORK-KEY",
+            connect_s=10.0,
+            read_s=35.0,
+            write_s=15.0,
+            pool_s=10.0,
+        )
+        # Hidden SDK retry loop MUST be disabled so real errors surface immediately
+        assert c.interactions.sdk_configuration.retry_config.max_retries == 0
+        # Client-level httpx.Timeout MUST preserve distinct connect/read/write/pool phases
+        t = c.interactions.sdk_configuration.client.timeout
+        assert isinstance(t, httpx.Timeout)
+        assert t.connect == 10.0
+        assert t.read == 35.0
+        assert t.write == 15.0
+        assert t.pool == 10.0
+        # Same key & timeouts must reuse cached client; changed key must create a new client
+        c_same = assistant_mod._get_gemini_client(genai, "AIza-DUMMY-NO-NETWORK-KEY", 10.0, 35.0, 15.0, 10.0)
+        assert c_same is c
+        c_other = assistant_mod._get_gemini_client(genai, "AIza-DIFFERENT-KEY", 10.0, 35.0, 15.0, 10.0)
+        assert c_other is not c
+        assistant_mod._GEMINI_CLIENT_CACHE.clear()
+
+        # Verify timeout-phase and raw_response HTTP status classification
+        assert assistant_mod._classify_gemini_error(httpx.ConnectTimeout("connect timed out"))[1] == "connect_timeout"
+        assert assistant_mod._classify_gemini_error(httpx.ReadTimeout("read timed out"))[1] == "read_timeout"
+        assert assistant_mod._classify_gemini_error(httpx.PoolTimeout("pool timed out"))[1] == "pool_timeout"
+
+        class _RawResp:
+            status_code = 503
+
+        class _GaosErr(Exception):
+            raw_response = _RawResp()
+
+        st, cat, _ = assistant_mod._classify_gemini_error(_GaosErr("service unavailable"))
+        assert st == 503
+        assert cat == "provider_server_error"
+
+        # Wrapped timeout cause must still classify accurately
+        outer = RuntimeError("sdk wrapper failed")
+        outer.__cause__ = httpx.ConnectTimeout("connect timed out")
+        assert assistant_mod._classify_gemini_error(outer)[1] == "connect_timeout"
+
+        # Confirm 'gemini-helium' is listed in installed SDK Model literal
+        import typing
+        from google.genai._gaos.types.interactions import model as model_mod
+        lit_args = typing.get_args(typing.get_args(model_mod.Model)[0])
+        assert "gemini-helium" in lit_args

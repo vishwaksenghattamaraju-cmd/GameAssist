@@ -6,6 +6,7 @@ OpenAI-compatible HTTPS API when the user enables it and provides credentials.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -24,13 +25,35 @@ except ImportError:
     from compatibility import check_all_games, check_single_game, load_games
 
 DEFAULT_GEMINI_MODEL = "gemini-helium"
+DEFAULT_GEMINI_CONNECT_TIMEOUT_SECONDS = 10.0
 DEFAULT_GEMINI_TIMEOUT_SECONDS = 35.0
+DEFAULT_GEMINI_WRITE_TIMEOUT_SECONDS = 15.0
+DEFAULT_GEMINI_POOL_TIMEOUT_SECONDS = 10.0
 DEFAULT_GEMINI_TOTAL_BUDGET_SECONDS = 50.0
 DEFAULT_GEMINI_RETRY_DELAY_SECONDS = 1.0
 DEFAULT_GEMINI_MAX_OUTPUT_TOKENS = 900
 DEFAULT_GEMINI_THINKING_LEVEL = "low"
 VALID_THINKING_LEVELS = {"minimal", "low", "medium", "high"}
-TRANSIENT_GEMINI_ERRORS = {"timeout", "network_error", "provider_server_error"}
+TRANSIENT_GEMINI_ERRORS = {
+    "timeout",
+    "connect_timeout",
+    "read_timeout",
+    "write_timeout",
+    "pool_timeout",
+    "network_error",
+    "provider_server_error",
+}
+
+_GEMINI_CLIENT_LOCK = threading.Lock()
+_GEMINI_CLIENT_CACHE: Dict[tuple, Any] = {}
+
+
+def _get_gemini_connect_timeout() -> float:
+    try:
+        val = float(os.getenv("GEMINI_CONNECT_TIMEOUT_SECONDS", str(DEFAULT_GEMINI_CONNECT_TIMEOUT_SECONDS)))
+        return max(3.0, min(30.0, val))
+    except Exception:
+        return DEFAULT_GEMINI_CONNECT_TIMEOUT_SECONDS
 
 
 def _get_gemini_timeout() -> float:
@@ -39,6 +62,22 @@ def _get_gemini_timeout() -> float:
         return max(10.0, min(90.0, val))
     except Exception:
         return DEFAULT_GEMINI_TIMEOUT_SECONDS
+
+
+def _get_gemini_write_timeout() -> float:
+    try:
+        val = float(os.getenv("GEMINI_WRITE_TIMEOUT_SECONDS", str(DEFAULT_GEMINI_WRITE_TIMEOUT_SECONDS)))
+        return max(5.0, min(60.0, val))
+    except Exception:
+        return DEFAULT_GEMINI_WRITE_TIMEOUT_SECONDS
+
+
+def _get_gemini_pool_timeout() -> float:
+    try:
+        val = float(os.getenv("GEMINI_POOL_TIMEOUT_SECONDS", str(DEFAULT_GEMINI_POOL_TIMEOUT_SECONDS)))
+        return max(3.0, min(30.0, val))
+    except Exception:
+        return DEFAULT_GEMINI_POOL_TIMEOUT_SECONDS
 
 
 def _get_gemini_total_budget(primary_timeout: float) -> float:
@@ -414,15 +453,130 @@ def _build_system_prompt(hw: Dict[str, Any], metrics: Dict[str, Any], analysis: 
     )
 
 
+def _build_gemini_http_options(
+    genai_mod: Any,
+    connect_s: float,
+    read_s: float,
+    write_s: float,
+    pool_s: float,
+) -> Any:
+    """Build explicit google-genai HttpOptions with hidden SDK retries disabled.
+
+    google-genai 3.12+ defaults to RetryConfig(max_retries=4, retry_connection_errors=True),
+    which can silently execute up to 5 HTTP attempts inside one call and mask real
+    429/503/connect errors as a generic timeout. Setting attempts=1 disables hidden
+    retries so our outer controlled retry loop handles transient failures explicitly.
+
+    Passing httpx.Timeout via client_args (and leaving per-call timeout=None on the
+    primary attempt) preserves separate connect/read/write/pool timeouts instead of
+    letting _coerce_timeout_ms flatten all phases to max(connect, read, write, pool).
+    """
+    types_mod = getattr(genai_mod, "types", None)
+    if types_mod is None or not hasattr(types_mod, "HttpOptions"):
+        return None
+
+    client_args: Dict[str, Any] = {}
+    try:
+        import httpx
+
+        client_args["timeout"] = httpx.Timeout(
+            connect=connect_s,
+            read=read_s,
+            write=write_s,
+            pool=pool_s,
+        )
+    except ImportError:
+        pass
+
+    kwargs: Dict[str, Any] = {}
+    if client_args:
+        kwargs["client_args"] = client_args
+    if hasattr(types_mod, "HttpRetryOptions"):
+        kwargs["retry_options"] = types_mod.HttpRetryOptions(attempts=1)
+
+    return types_mod.HttpOptions(**kwargs)
+
+
+def _get_gemini_client(
+    genai_mod: Any,
+    api_key: str,
+    connect_s: float,
+    read_s: float,
+    write_s: float,
+    pool_s: float,
+) -> Any:
+    """Return a cached, thread-safe google-genai Client reusing its HTTP/TLS pool."""
+    # Digest is used solely as an in-memory cache key and is never logged.
+    key_digest = hashlib.sha256(api_key.encode("utf-8")).digest()
+    client_cls = genai_mod.Client
+    cache_key = (id(client_cls), key_digest, connect_s, read_s, write_s, pool_s)
+    with _GEMINI_CLIENT_LOCK:
+        cached = _GEMINI_CLIENT_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+        http_options = _build_gemini_http_options(genai_mod, connect_s, read_s, write_s, pool_s)
+        if http_options is not None:
+            client = client_cls(api_key=api_key, http_options=http_options)
+        else:
+            client = client_cls(api_key=api_key)
+        # Keep the cache bounded if keys or timeouts rotate
+        if len(_GEMINI_CLIENT_CACHE) >= 4:
+            _GEMINI_CLIENT_CACHE.clear()
+        _GEMINI_CLIENT_CACHE[cache_key] = client
+        return client
+
+
+def _extract_http_status(exc: BaseException) -> Optional[int]:
+    """Extract an HTTP status code across google-genai, GAOS, and httpx exceptions."""
+    for target in (exc, getattr(exc, "__cause__", None), getattr(exc, "__context__", None)):
+        if target is None:
+            continue
+        for attr in ("status_code", "code"):
+            val = getattr(target, attr, None)
+            if isinstance(val, int) and 100 <= val <= 599:
+                return val
+        for resp_attr in ("raw_response", "response"):
+            resp = getattr(target, resp_attr, None)
+            if resp is not None:
+                sc = getattr(resp, "status_code", None)
+                if isinstance(sc, int) and 100 <= sc <= 599:
+                    return sc
+    return None
+
+
+def _timeout_phase(exc: BaseException) -> Optional[str]:
+    """Classify httpx/OS timeout exceptions by phase without losing wrapped causes."""
+    for target in (exc, getattr(exc, "__cause__", None), getattr(exc, "__context__", None)):
+        if target is None:
+            continue
+        name = type(target).__name__.lower()
+        if name == "connecttimeout":
+            return "connect_timeout"
+        if name == "readtimeout":
+            return "read_timeout"
+        if name == "writetimeout":
+            return "write_timeout"
+        if name == "pooltimeout":
+            return "pool_timeout"
+        if isinstance(target, TimeoutError):
+            return "timeout"
+        msg = str(target).lower()
+        if "connect timeout" in msg or "connecttimeout" in msg:
+            return "connect_timeout"
+        if "read timeout" in msg or "readtimeout" in msg:
+            return "read_timeout"
+        if "pool timeout" in msg or "pooltimeout" in msg:
+            return "pool_timeout"
+        if "write timeout" in msg or "writetimeout" in msg:
+            return "write_timeout"
+        if "timeout" in msg or "timed out" in msg:
+            return "timeout"
+    return None
+
+
 def _classify_gemini_error(exc: Exception) -> tuple[Optional[int], str, str]:
     """Return (http_status, error_category, safe_message). Never includes API keys."""
-    status: Optional[int] = None
-    for attr in ("status_code", "code"):
-        val = getattr(exc, attr, None)
-        if isinstance(val, int) and 100 <= val <= 599:
-            status = val
-            break
-
+    status = _extract_http_status(exc)
     msg_low = str(exc).lower()
     if status == 401 or "api_key_invalid" in msg_low or "invalid api key" in msg_low or "unauthenticated" in msg_low:
         return status or 401, "invalid_api_key", "invalid or unauthorized GEMINI_API_KEY"
@@ -435,12 +589,23 @@ def _classify_gemini_error(exc: Exception) -> tuple[Optional[int], str, str]:
         return status or 429, cat, "Gemini API quota or rate limit exceeded"
     if status == 400 or "invalid_argument" in msg_low:
         return status or 400, "invalid_request", "Gemini API rejected the request parameters"
-    if isinstance(exc, TimeoutError) or "timeout" in msg_low or "timed out" in msg_low:
+
+    t_phase = _timeout_phase(exc)
+    if t_phase == "connect_timeout":
+        return status, "connect_timeout", "Gemini API connection timed out"
+    if t_phase == "read_timeout":
+        return status, "read_timeout", "Gemini API response timed out"
+    if t_phase == "write_timeout":
+        return status, "write_timeout", "Gemini API request upload timed out"
+    if t_phase == "pool_timeout":
+        return status, "pool_timeout", "Gemini API connection pool timed out"
+    if t_phase == "timeout":
         return status, "timeout", "Gemini API request timed out"
-    if "connection" in msg_low or "network" in msg_low or "dns" in msg_low:
-        return status, "network_error", "network error connecting to Gemini API"
+
     if status and status >= 500:
         return status, "provider_server_error", f"Gemini API server error (HTTP {status})"
+    if "connection" in msg_low or "network" in msg_low or "dns" in msg_low:
+        return status, "network_error", "network error connecting to Gemini API"
     return status, "provider_error", type(exc).__name__
 
 
@@ -471,7 +636,10 @@ def _gemini_ai_answer(
         raise RuntimeError("google-genai SDK is not installed on the server.") from exc
 
     sys_prompt = _build_system_prompt(hw, metrics, analysis)
+    connect_timeout_s = _get_gemini_connect_timeout()
     timeout_s = _get_gemini_timeout()
+    write_timeout_s = _get_gemini_write_timeout()
+    pool_timeout_s = _get_gemini_pool_timeout()
     total_budget_s = _get_gemini_total_budget(timeout_s)
     max_retries = _get_gemini_max_retries()
     retry_delay_s = _get_gemini_retry_delay()
@@ -493,7 +661,7 @@ def _gemini_ai_answer(
 
     overall_start = time.monotonic()
     try:
-        client = genai.Client(api_key=api_key)
+        client = _get_gemini_client(genai, api_key, connect_timeout_s, timeout_s, write_timeout_s, pool_timeout_s)
         last_error: Optional[tuple[Optional[int], str, str]] = None
 
         for attempt in range(1, total_attempts + 1):
@@ -509,28 +677,38 @@ def _gemini_ai_answer(
                 break
 
             attempt_start = time.monotonic()
-            call_timeout = min(timeout_s, remaining) if attempt == 1 else min(remaining, 20.0)
+            # Keep per-call timeout=None on attempt 1 so google-genai preserves the
+            # client-level httpx.Timeout(connect, read, write, pool) per phase instead
+            # of flattening all phases via _coerce_timeout_ms. Cap retry attempts if
+            # the remaining total budget is smaller than the configured read timeout.
+            call_kwargs: Dict[str, Any] = {
+                "model": model,
+                "system_instruction": sys_prompt,
+                "input": question,
+                "generation_config": generation_config,
+                "store": False,
+                "automatic_continuation": False,
+            }
+            if attempt > 1 or remaining < timeout_s:
+                call_kwargs["timeout"] = min(remaining, timeout_s) if attempt == 1 else min(remaining, 20.0)
+
             try:
-                interaction = client.interactions.create(
-                    model=model,
-                    system_instruction=sys_prompt,
-                    input=question,
-                    generation_config=generation_config,
-                    store=False,
-                    timeout=call_timeout,
-                )
+                interaction = client.interactions.create(**call_kwargs)
             except Exception as exc:
                 attempt_ms = int((time.monotonic() - attempt_start) * 1000)
                 total_ms = int((time.monotonic() - overall_start) * 1000)
                 http_status, category, safe_msg = _classify_gemini_error(exc)
                 last_error = (http_status, category, safe_msg)
                 logger.warning(
-                    "AI call failed | provider=gemini gemini_key_configured=true model=%s attempt=%d/%d status=%s error_category=%s attempt_ms=%d gemini_duration_ms=%d",
+                    "AI call failed | provider=gemini gemini_key_configured=true model=%s attempt=%d/%d status=%s exc_type=%s error_category=%s connect_timeout_s=%.1f read_timeout_s=%.1f attempt_ms=%d gemini_duration_ms=%d",
                     model,
                     attempt,
                     total_attempts,
                     http_status if http_status is not None else "none",
+                    type(exc).__name__,
                     category,
+                    connect_timeout_s,
+                    timeout_s,
                     attempt_ms,
                     total_ms,
                 )
@@ -556,12 +734,14 @@ def _gemini_ai_answer(
                 raise RuntimeError("empty_response: Gemini returned no text output")
 
             logger.info(
-                "AI call ok | provider=gemini gemini_key_configured=true model=%s attempt=%d/%d status=200 error_category=none thinking=%s max_tokens=%d attempt_ms=%d gemini_duration_ms=%d",
+                "AI call ok | provider=gemini gemini_key_configured=true model=%s attempt=%d/%d status=200 error_category=none thinking=%s max_tokens=%d connect_timeout_s=%.1f read_timeout_s=%.1f attempt_ms=%d gemini_duration_ms=%d",
                 model,
                 attempt,
                 total_attempts,
                 thinking_level or "default",
                 max_output_tokens,
+                connect_timeout_s,
+                timeout_s,
                 attempt_ms,
                 total_ms,
             )
