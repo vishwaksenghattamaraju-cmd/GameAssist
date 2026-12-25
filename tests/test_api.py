@@ -479,6 +479,7 @@ class TestWebApiEndpoints:
             (401, "API_KEY_INVALID", "invalid_api_key"),
             (404, "model not found", "model_not_found"),
         ]:
+            assistant_mod._reset_gemini_state()
             non_retry_calls = []
 
             class _ApiErr(Exception):
@@ -496,6 +497,8 @@ class TestWebApiEndpoints:
             assert rf.json()["mode"] == "local"
             assert expect_cat in rf.json()["warning"].lower()
             assert len(non_retry_calls) == 1
+
+        assistant_mod._reset_gemini_state()
 
         # 5. Concurrency limit falls back cleanly without blocking or spawning unbounded requests
         monkeypatch.setattr(assistant_mod, "_GEMINI_SEMAPHORE", threading.BoundedSemaphore(1))
@@ -728,3 +731,203 @@ class TestWebApiEndpoints:
         st_429, cat_429, _ = assistant_mod._classify_gemini_error(exc_info.value)
         assert st_429 == 429
         assert cat_429 == "quota_exceeded"
+
+    def test_gemini_daily_vs_rpm_tpm_backoff_cooldown_and_dedup(self, client, monkeypatch, caplog):
+        """Distinguish daily quota vs RPM/TPM, backoff safely, engage cooldown, and dedup concurrent calls."""
+        import logging
+        import threading
+        import time
+        import types
+        import httpx
+        import backend.assistant as assistant_mod
+
+        assistant_mod._reset_gemini_state()
+        monkeypatch.setenv("GAMEASSIST_AI_PROVIDER", "gemini")
+        monkeypatch.setenv("GAMEASSIST_AI_ENABLED", "true")
+        monkeypatch.setenv("GEMINI_API_KEY", "AIza-TEST-QUOTA-SECRET")
+        monkeypatch.setenv("GEMINI_MODEL", "gemini-helium")
+        monkeypatch.setenv("GEMINI_MAX_RETRIES", "2")
+        monkeypatch.setenv("GEMINI_RETRY_DELAY_SECONDS", "0.2")
+        monkeypatch.setenv("GEMINI_QUOTA_COOLDOWN_SECONDS", "120")
+
+        def _make_http_429(payload, retry_after=None):
+            headers = {"Retry-After": str(retry_after)} if retry_after is not None else {}
+            resp = httpx.Response(429, headers=headers, json=payload)
+
+            class _Err429(Exception):
+                raw_response = resp
+
+            return _Err429("RESOURCE_EXHAUSTED")
+
+        # 1. Daily quota (RPD) -> daily_quota_exceeded, quota_scope=daily, 0 retries, cooldown skips 2nd request!
+        daily_exc = _make_http_429(
+            {
+                "error": {
+                    "code": 429,
+                    "status": "RESOURCE_EXHAUSTED",
+                    "message": "Quota exceeded for metric.",
+                    "details": [
+                        {
+                            "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                            "violations": [
+                                {
+                                    "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                                    "quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+                                }
+                            ],
+                        }
+                    ],
+                }
+            }
+        )
+        d_info = assistant_mod._classify_gemini_error_detailed(daily_exc, model="gemini-helium")
+        assert d_info["category"] == "daily_quota_exceeded"
+        assert d_info["quota_scope"] == "daily"
+        assert d_info["quota_id"] == "GenerateRequestsPerDayPerProjectPerModel-FreeTier"
+        assert "midnight pacific" in d_info["message"].lower()
+
+        daily_calls = 0
+
+        def _install_fake(create_fn):
+            class _FakeClient:
+                def __init__(self, api_key=None):
+                    self.interactions = types.SimpleNamespace(create=create_fn)
+
+            fake_genai = types.SimpleNamespace(Client=_FakeClient)
+            monkeypatch.setitem(sys.modules, "google", types.SimpleNamespace(genai=fake_genai))
+            monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
+
+        def _daily_fail(**kwargs):
+            nonlocal daily_calls
+            daily_calls += 1
+            raise daily_exc
+
+        _install_fake(_daily_fail)
+        with caplog.at_level(logging.INFO, logger="gameassist.assistant"):
+            r1 = client.post("/api/assistant/chat", json={"question": "Can my PC run GTA V?"})
+            r2 = client.post("/api/assistant/chat", json={"question": "Can my PC run Valorant?"})
+        assert r1.status_code == 200 and r1.json()["mode"] == "local"
+        assert r2.status_code == 200 and r2.json()["mode"] == "local"
+        assert "daily_quota_exceeded" in r1.json()["warning"]
+        assert "cooldown" in r2.json()["warning"].lower()
+        assert daily_calls == 1  # 2nd request skipped immediately without calling Gemini!
+        assert "AIza-TEST-QUOTA-SECRET" not in caplog.text
+
+        # 2. Short RPM limit (Retry-After: 0.2s) -> exponential backoff retries and recovers!
+        assistant_mod._reset_gemini_state()
+        rpm_short_calls = 0
+
+        def _rpm_short_then_ok(**kwargs):
+            nonlocal rpm_short_calls
+            rpm_short_calls += 1
+            if rpm_short_calls == 1:
+                raise _make_http_429(
+                    {
+                        "error": {
+                            "code": 429,
+                            "status": "RESOURCE_EXHAUSTED",
+                            "message": "Rate limit exceeded",
+                            "details": [
+                                {
+                                    "violations": [{"quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}],
+                                },
+                                {"retryDelay": "0.2s"},
+                            ],
+                        }
+                    }
+                )
+            return types.SimpleNamespace(output_text="Recovered after short RPM backoff.")
+
+        _install_fake(_rpm_short_then_ok)
+        r_rpm_ok = client.post("/api/assistant/chat", json={"question": "Quick FPS tip?"})
+        assert r_rpm_ok.status_code == 200
+        assert r_rpm_ok.json()["mode"] == "external"
+        assert rpm_short_calls == 2
+
+        # 3. Long RPM limit (Retry-After: 45s) -> NO blocking sleep; sets cooldown & falls back immediately!
+        assistant_mod._reset_gemini_state()
+        long_rpm_calls = 0
+
+        def _rpm_long(**kwargs):
+            nonlocal long_rpm_calls
+            long_rpm_calls += 1
+            raise _make_http_429(
+                {
+                    "error": {
+                        "code": 429,
+                        "status": "RESOURCE_EXHAUSTED",
+                        "message": "Requests per minute exceeded",
+                        "details": [{"retryDelay": "45s"}],
+                    }
+                }
+            )
+
+        _install_fake(_rpm_long)
+        t0 = time.monotonic()
+        r_long = client.post("/api/assistant/chat", json={"question": "Quick FPS tip?"})
+        elapsed = time.monotonic() - t0
+        assert elapsed < 3.0  # must NOT sleep 45s
+        assert long_rpm_calls == 1
+        assert "rate_limited_rpm" in r_long.json()["warning"]
+        assert "~45s" in r_long.json()["warning"]
+
+        # 4. TPM classification check
+        tpm_exc = _make_http_429(
+            {
+                "error": {
+                    "code": 429,
+                    "status": "RESOURCE_EXHAUSTED",
+                    "message": "Tokens per minute limit exceeded",
+                    "details": [{"violations": [{"quotaId": "GenerateContentInputTokensPerModelPerMinute-FreeTier"}]}],
+                }
+            },
+            retry_after=15,
+        )
+        t_info = assistant_mod._classify_gemini_error_detailed(tpm_exc, model="gemini-helium")
+        assert t_info["category"] == "rate_limited_tpm"
+        assert t_info["quota_scope"] == "tpm"
+        assert "shorter question" in t_info["message"].lower()
+
+        # 5. Concurrent identical requests are deduplicated to 1 upstream Gemini call!
+        assistant_mod._reset_gemini_state()
+        dedup_calls = 0
+        dedup_lock = threading.Lock()
+        started = threading.Event()
+        release = threading.Event()
+
+        def _slow_shared(**kwargs):
+            nonlocal dedup_calls
+            with dedup_lock:
+                dedup_calls += 1
+            started.set()
+            release.wait(timeout=3.0)
+            return types.SimpleNamespace(output_text="Shared deduplicated answer.")
+
+        _install_fake(_slow_shared)
+        results = []
+
+        def _worker():
+            res = assistant_mod._gemini_ai_answer(
+                "Same exact question?",
+                {"cpu": {"name": "i5", "tier": {"score": 50}}, "primaryGpu": {"name": "RTX 3060", "tier": {"score": 60}}, "memory": {"totalGB": 16}, "os": {"name": "Windows 11"}},
+                {"cpu": {}, "gpu": {}, "memory": {"totalBytes": 16 * 1024 ** 3}, "storage": {}},
+                {"score": 80, "healthLabel": "Good"},
+                {"apiKey": "AIza-TEST-QUOTA-SECRET", "model": "gemini-helium"},
+            )
+            results.append(res)
+
+        t1 = threading.Thread(target=_worker)
+        t2 = threading.Thread(target=_worker)
+        t1.start()
+        assert started.wait(timeout=2.0)
+        t2.start()
+        time.sleep(0.1)
+        release.set()
+        t1.join(timeout=3.0)
+        t2.join(timeout=3.0)
+
+        assert dedup_calls == 1
+        assert len(results) == 2
+        assert results[0]["reply"] == "Shared deduplicated answer."
+        assert results[1]["reply"] == "Shared deduplicated answer."
+        assistant_mod._reset_gemini_state()

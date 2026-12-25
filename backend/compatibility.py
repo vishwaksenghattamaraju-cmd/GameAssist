@@ -83,8 +83,9 @@ def evaluate_game(game: Dict[str, Any], hardware: Dict[str, Any]) -> Dict[str, A
 
     # Best available free space on any single drive (binary GiB matches Windows Explorer "GB")
     volumes = storage.get("volumes") or []
-    best_drive = max(volumes, key=lambda v: v.get("freeBytes", 0), default=None)
-    free_gb = round((best_drive.get("freeBytes", 0) if best_drive else storage.get("freeBytes", 0)) / (1024 ** 3), 1)
+    best_drive = max(volumes, key=lambda v: (v.get("freeBytes") or 0), default=None)
+    raw_free = best_drive.get("freeBytes") if best_drive else storage.get("freeBytes")
+    free_gb = round(float(raw_free or 0) / (1024 ** 3), 1)
     best_drive_name = best_drive.get("device", "Disk") if best_drive else "Disk"
 
     mn = game["minimum"]

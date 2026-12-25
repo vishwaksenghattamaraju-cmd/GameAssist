@@ -10,11 +10,13 @@ import hashlib
 import json
 import logging
 import os
+import random
 import re
 import threading
 import time
 import urllib.error
 import urllib.request
+from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("gameassist.assistant")
@@ -31,8 +33,11 @@ DEFAULT_GEMINI_WRITE_TIMEOUT_SECONDS = 15.0
 DEFAULT_GEMINI_POOL_TIMEOUT_SECONDS = 10.0
 DEFAULT_GEMINI_TOTAL_BUDGET_SECONDS = 50.0
 DEFAULT_GEMINI_RETRY_DELAY_SECONDS = 1.0
+DEFAULT_GEMINI_MAX_RETRY_BACKOFF_SECONDS = 8.0
 DEFAULT_GEMINI_MAX_OUTPUT_TOKENS = 900
 DEFAULT_GEMINI_THINKING_LEVEL = "low"
+DEFAULT_GEMINI_QUOTA_COOLDOWN_SECONDS = 300.0
+DEFAULT_GEMINI_RATE_LIMIT_COOLDOWN_SECONDS = 20.0
 VALID_THINKING_LEVELS = {"minimal", "low", "medium", "high"}
 TRANSIENT_GEMINI_ERRORS = {
     "timeout",
@@ -43,9 +48,40 @@ TRANSIENT_GEMINI_ERRORS = {
     "network_error",
     "provider_server_error",
 }
+RETRYABLE_RATE_LIMIT_ERRORS = {
+    "rate_limited",
+    "rate_limited_rpm",
+    "rate_limited_tpm",
+}
+QUOTA_EXHAUSTED_ERRORS = {
+    "daily_quota_exceeded",
+    "quota_exceeded",
+}
+SAFE_QUOTA_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,120}$")
 
 _GEMINI_CLIENT_LOCK = threading.Lock()
 _GEMINI_CLIENT_CACHE: Dict[tuple, Any] = {}
+
+_GEMINI_STATE_LOCK = threading.Lock()
+# Maps (key_digest, model) -> (expires_monotonic, category, safe_message, quota_scope)
+_GEMINI_COOLDOWN: Dict[tuple, tuple[float, str, str, str]] = {}
+# Maps (key_digest, model, request_digest) -> {"event": Event, "result": dict|None, "error": str|None}
+_GEMINI_INFLIGHT: Dict[tuple, Dict[str, Any]] = {}
+
+
+def _reset_gemini_state() -> None:
+    """Clear in-memory cooldowns and in-flight entries (primarily for tests)."""
+    with _GEMINI_STATE_LOCK:
+        _GEMINI_COOLDOWN.clear()
+        _GEMINI_INFLIGHT.clear()
+
+
+def _get_gemini_quota_cooldown() -> float:
+    try:
+        val = float(os.getenv("GEMINI_QUOTA_COOLDOWN_SECONDS", str(DEFAULT_GEMINI_QUOTA_COOLDOWN_SECONDS)))
+        return max(30.0, min(3600.0, val))
+    except Exception:
+        return DEFAULT_GEMINI_QUOTA_COOLDOWN_SECONDS
 
 
 def _get_gemini_connect_timeout() -> float:
@@ -106,7 +142,7 @@ def _get_gemini_thinking_level() -> Optional[str]:
 def _get_gemini_max_retries() -> int:
     try:
         val = int(os.getenv("GEMINI_MAX_RETRIES", "1"))
-        return max(0, min(1, val))
+        return max(0, min(2, val))
     except Exception:
         return 1
 
@@ -269,6 +305,16 @@ def _local_answer(
                 break
 
     if matched_game:
+        if hw.get("source") == "missing":
+            g = matched_game["game"]
+            return {
+                "mode": "local",
+                "reply": (
+                    f"To check if your PC can run **{g['title']}**, enter your **CPU, GPU, RAM, and available storage** "
+                    "in the **Hardware Specs** panel (on **Dashboard** or **Game Compatibility**), or use the **GameAssist Windows Desktop app (.exe)**."
+                ),
+                "referencedGameId": g["id"],
+            }
         g = matched_game["game"]
         lines = [
             f"**{g['title']} — {matched_game['verdict']}**",
@@ -574,39 +620,278 @@ def _timeout_phase(exc: BaseException) -> Optional[str]:
     return None
 
 
-def _classify_gemini_error(exc: Exception) -> tuple[Optional[int], str, str]:
-    """Return (http_status, error_category, safe_message). Never includes API keys."""
-    status = _extract_http_status(exc)
-    msg_low = str(exc).lower()
-    if status == 401 or "api_key_invalid" in msg_low or "invalid api key" in msg_low or "unauthenticated" in msg_low:
-        return status or 401, "invalid_api_key", "invalid or unauthorized GEMINI_API_KEY"
-    if status == 403 or "permission_denied" in msg_low or "forbidden" in msg_low:
-        return status or 403, "permission_denied", "Gemini API permission denied for this key or model"
-    if status == 404 or "not_found" in msg_low or ("model" in msg_low and "not found" in msg_low):
-        return status or 404, "model_not_found", "selected Gemini model was not found"
-    if status == 429 or "resource_exhausted" in msg_low or "quota" in msg_low or "rate limit" in msg_low:
-        cat = "quota_exceeded" if "quota" in msg_low else "rate_limited"
-        return status or 429, cat, "Gemini API quota or rate limit exceeded"
-    if status == 400 or "invalid_argument" in msg_low:
-        return status or 400, "invalid_request", "Gemini API rejected the request parameters"
+def _parse_retry_delay_value(raw: Any) -> Optional[float]:
+    """Parse HTTP Retry-After or google.rpc.RetryInfo retryDelay (e.g. '12s', '2.5s')."""
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    if text.endswith("s") and len(text) > 1:
+        num = text[:-1].strip()
+        try:
+            val = float(num)
+            return val if val >= 0 else None
+        except ValueError:
+            pass
+    try:
+        val = float(text)
+        return val if val >= 0 else None
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(text)
+        delta = dt.timestamp() - time.time()
+        return max(0.0, delta)
+    except Exception:
+        return None
+
+
+def _extract_gemini_error_details(exc: BaseException) -> Dict[str, Any]:
+    """Safely extract structured status/quota/retry metadata from Gemini SDK errors.
+
+    Never returns API keys, request prompts, or raw unparsed response bodies.
+    """
+    info: Dict[str, Any] = {
+        "status": _extract_http_status(exc),
+        "error_status": None,
+        "error_message": "",
+        "quota_ids": [],
+        "quota_metrics": [],
+        "retry_after_s": None,
+    }
+    messages: List[str] = []
+
+    def _consume_payload(payload: Any) -> None:
+        if not isinstance(payload, dict):
+            return
+        err = payload.get("error") if isinstance(payload.get("error"), dict) else payload
+        if not info["error_status"] and isinstance(err.get("status"), str):
+            info["error_status"] = err["status"].strip().upper()[:64]
+        if isinstance(err.get("message"), str) and err["message"].strip():
+            messages.append(err["message"].strip())
+        details = err.get("details")
+        if isinstance(details, list):
+            for item in details:
+                if not isinstance(item, dict):
+                    continue
+                if info["retry_after_s"] is None and item.get("retryDelay") is not None:
+                    parsed = _parse_retry_delay_value(item.get("retryDelay"))
+                    if parsed is not None:
+                        info["retry_after_s"] = parsed
+                violations = item.get("violations")
+                if isinstance(violations, list):
+                    for v in violations:
+                        if not isinstance(v, dict):
+                            continue
+                        qid = v.get("quotaId")
+                        if isinstance(qid, str) and SAFE_QUOTA_ID_RE.match(qid.strip()):
+                            info["quota_ids"].append(qid.strip())
+                        qm = v.get("quotaMetric")
+                        if isinstance(qm, str) and SAFE_QUOTA_ID_RE.match(qm.strip()):
+                            info["quota_metrics"].append(qm.strip())
+                        if isinstance(v.get("description"), str) and v["description"].strip():
+                            messages.append(v["description"].strip())
+
+    for target in (exc, getattr(exc, "__cause__", None), getattr(exc, "__context__", None)):
+        if target is None:
+            continue
+        raw_str = str(target).strip()
+        if raw_str:
+            messages.append(raw_str)
+        # Check SDK response JSON / data attributes
+        for attr in ("response_json", "data"):
+            val = getattr(target, attr, None)
+            if isinstance(val, dict):
+                _consume_payload(val)
+            elif hasattr(val, "model_dump"):
+                try:
+                    _consume_payload(val.model_dump())
+                except Exception:
+                    pass
+        # Check raw body string if present
+        body = getattr(target, "body", None)
+        if isinstance(body, str) and body.strip().startswith("{"):
+            try:
+                _consume_payload(json.loads(body))
+            except Exception:
+                pass
+        # Check HTTP response headers & JSON body
+        for resp_attr in ("raw_response", "response"):
+            resp = getattr(target, resp_attr, None)
+            if resp is None:
+                continue
+            headers = getattr(resp, "headers", None)
+            if headers is not None and info["retry_after_s"] is None:
+                for h_name in ("Retry-After", "retry-after"):
+                    h_val = headers.get(h_name)
+                    if h_val is not None:
+                        parsed = _parse_retry_delay_value(h_val)
+                        if parsed is not None:
+                            info["retry_after_s"] = parsed
+                        break
+            try:
+                resp_text = getattr(resp, "text", None)
+                if isinstance(resp_text, str) and resp_text.strip().startswith("{"):
+                    _consume_payload(json.loads(resp_text))
+            except Exception:
+                pass
+
+    info["error_message"] = " | ".join(messages)[:1200]
+    info["quota_ids"] = list(dict.fromkeys(info["quota_ids"]))[:5]
+    info["quota_metrics"] = list(dict.fromkeys(info["quota_metrics"]))[:5]
+    return info
+
+
+def _classify_gemini_error_detailed(exc: Exception, model: str = DEFAULT_GEMINI_MODEL) -> Dict[str, Any]:
+    """Classify Gemini errors with quota scope (daily vs rpm vs tpm) and retry delay."""
+    details = _extract_gemini_error_details(exc)
+    status: Optional[int] = details["status"]
+    err_status: str = (details["error_status"] or "").upper()
+    msg_low: str = (details["error_message"] or str(exc)).lower()
+    quota_blob = " ".join(details["quota_ids"] + details["quota_metrics"]).lower()
+    combined = f"{quota_blob} {msg_low}"
+    retry_after_s: Optional[float] = details["retry_after_s"]
+    primary_quota_id: Optional[str] = details["quota_ids"][0] if details["quota_ids"] else None
+
+    def _result(cat: str, safe_msg: str, quota_scope: str = "none", override_status: Optional[int] = None) -> Dict[str, Any]:
+        return {
+            "status": status if status is not None else override_status,
+            "category": cat,
+            "message": safe_msg,
+            "quota_scope": quota_scope,
+            "quota_id": primary_quota_id,
+            "retry_after_s": retry_after_s,
+        }
+
+    if status == 401 or "api_key_invalid" in combined or "invalid api key" in combined or "unauthenticated" in combined:
+        return _result("invalid_api_key", "invalid or unauthorized GEMINI_API_KEY", override_status=401)
+    if status == 403 or "permission_denied" in combined or "forbidden" in combined:
+        return _result("permission_denied", "Gemini API permission denied for this key or model", override_status=403)
+    if status == 404 or "not_found" in combined or ("model" in combined and "not found" in combined):
+        return _result("model_not_found", f"selected Gemini model '{model}' was not found", override_status=404)
+
+    is_rate_or_quota = (
+        status == 429
+        or err_status == "RESOURCE_EXHAUSTED"
+        or "resource_exhausted" in combined
+        or "quota" in combined
+        or "rate limit" in combined
+        or "rate_limit" in combined
+    )
+    if is_rate_or_quota:
+        is_daily = any(
+            tok in combined
+            for tok in ("perday", "per_day", "per day", "requestsperday", "tokensperday", "rpd", "tpd", "daily quota", "daily limit")
+        )
+        is_zero_or_billing = any(
+            tok in combined
+            for tok in ("limit: 0", "limit:0", "insufficient_quota", "billing", "exceeded your current quota")
+        )
+        is_tpm = any(
+            tok in combined
+            for tok in ("tokensperminute", "tokens_per_minute", "tokens per minute", "tpm")
+        )
+        is_rpm = any(
+            tok in combined
+            for tok in ("requestsperminute", "requests_per_minute", "requests per minute", "rpm")
+        )
+        wait_label = f"~{int(max(1, round(retry_after_s)))}s" if retry_after_s is not None else "a minute"
+
+        if is_daily:
+            return _result(
+                "daily_quota_exceeded",
+                f"daily Gemini API quota reached for {model} (resets at midnight Pacific time; check Google AI Studio quota)",
+                quota_scope="daily",
+                override_status=429,
+            )
+        if is_zero_or_billing or ("quota" in combined and not is_rpm and not is_tpm):
+            return _result(
+                "quota_exceeded",
+                "Gemini API quota exhausted (check your Google AI Studio plan, billing, or quota limits)",
+                quota_scope="quota",
+                override_status=429,
+            )
+        if is_tpm:
+            return _result(
+                "rate_limited_tpm",
+                f"Gemini tokens-per-minute (TPM) limit reached — wait {wait_label} or ask a shorter question",
+                quota_scope="tpm",
+                override_status=429,
+            )
+        if is_rpm:
+            return _result(
+                "rate_limited_rpm",
+                f"Gemini requests-per-minute (RPM) limit reached — wait {wait_label} and try again",
+                quota_scope="rpm",
+                override_status=429,
+            )
+        return _result(
+            "rate_limited",
+            f"Gemini API rate limit reached (too many requests) — wait {wait_label} and try again",
+            quota_scope="rpm" if retry_after_s is not None and retry_after_s <= 120 else "unknown",
+            override_status=429,
+        )
+
+    if status == 400 or "invalid_argument" in combined:
+        return _result("invalid_request", "Gemini API rejected the request parameters", override_status=400)
 
     t_phase = _timeout_phase(exc)
     if t_phase == "connect_timeout":
-        return status, "connect_timeout", "Gemini API connection timed out"
+        return _result("connect_timeout", "Gemini API connection timed out")
     if t_phase == "read_timeout":
-        return status, "read_timeout", "Gemini API response timed out"
+        return _result("read_timeout", "Gemini API response timed out")
     if t_phase == "write_timeout":
-        return status, "write_timeout", "Gemini API request upload timed out"
+        return _result("write_timeout", "Gemini API request upload timed out")
     if t_phase == "pool_timeout":
-        return status, "pool_timeout", "Gemini API connection pool timed out"
+        return _result("pool_timeout", "Gemini API connection pool timed out")
     if t_phase == "timeout":
-        return status, "timeout", "Gemini API request timed out"
+        return _result("timeout", "Gemini API request timed out")
 
     if status and status >= 500:
-        return status, "provider_server_error", f"Gemini API server error (HTTP {status})"
-    if "connection" in msg_low or "network" in msg_low or "dns" in msg_low:
-        return status, "network_error", "network error connecting to Gemini API"
-    return status, "provider_error", type(exc).__name__
+        return _result("provider_server_error", f"Gemini API server error (HTTP {status})")
+    if "connection" in combined or "network" in combined or "dns" in combined:
+        return _result("network_error", "network error connecting to Gemini API")
+    return _result("provider_error", type(exc).__name__)
+
+
+def _classify_gemini_error(exc: Exception) -> tuple[Optional[int], str, str]:
+    """Return (http_status, error_category, safe_message). Never includes API keys."""
+    info = _classify_gemini_error_detailed(exc)
+    return info["status"], info["category"], info["message"]
+
+
+def _compute_backoff_seconds(attempt: int, base_delay_s: float, retry_after_s: Optional[float] = None) -> float:
+    """Exponential backoff with small jitter, honoring Retry-After when larger."""
+    exp = min(DEFAULT_GEMINI_MAX_RETRY_BACKOFF_SECONDS, base_delay_s * (2 ** max(0, attempt - 1)))
+    jitter = random.uniform(0.0, min(0.5, exp * 0.25))
+    computed = exp + jitter
+    if retry_after_s is not None and retry_after_s > computed:
+        return retry_after_s
+    return computed
+
+
+def _get_active_cooldown(cooldown_key: tuple) -> Optional[tuple[str, str, str, int]]:
+    """Return (category, safe_message, quota_scope, remaining_seconds) if in cooldown."""
+    now = time.monotonic()
+    with _GEMINI_STATE_LOCK:
+        entry = _GEMINI_COOLDOWN.get(cooldown_key)
+        if not entry:
+            return None
+        expires_at, cat, msg, scope = entry
+        if now >= expires_at:
+            _GEMINI_COOLDOWN.pop(cooldown_key, None)
+            return None
+        return cat, msg, scope, max(1, int(round(expires_at - now)))
+
+
+def _set_cooldown(cooldown_key: tuple, seconds: float, category: str, message: str, scope: str) -> None:
+    if seconds <= 0:
+        return
+    with _GEMINI_STATE_LOCK:
+        if len(_GEMINI_COOLDOWN) >= 32:
+            _GEMINI_COOLDOWN.clear()
+        _GEMINI_COOLDOWN[cooldown_key] = (time.monotonic() + seconds, category, message, scope)
 
 
 def _gemini_ai_answer(
@@ -648,21 +933,69 @@ def _gemini_ai_answer(
     total_attempts = 1 + max_retries
     deadline = time.monotonic() + total_budget_s
 
+    # Hashes stay strictly in memory for cooldown/deduplication keys and are never logged.
+    key_digest = hashlib.sha256(api_key.encode("utf-8")).digest()
+    cooldown_key = (key_digest, model)
+    req_digest = hashlib.sha256(f"{sys_prompt}\0{question}".encode("utf-8")).digest()
+    inflight_key = (key_digest, model, req_digest)
+
+    # 1. Fast-fail if quota or rate-limit cooldown is active (0 HTTP requests sent)
+    active_cd = _get_active_cooldown(cooldown_key)
+    if active_cd is not None:
+        cd_cat, cd_msg, cd_scope, cd_rem = active_cd
+        logger.info(
+            "AI call skipped | provider=gemini gemini_key_configured=true model=%s status=cooldown error_category=%s quota_scope=%s cooldown_remaining_s=%d gemini_duration_ms=0",
+            model,
+            cd_cat,
+            cd_scope,
+            cd_rem,
+        )
+        raise RuntimeError(f"{cd_cat}: {cd_msg} (retry cooldown ~{cd_rem}s remaining)")
+
+    # 2. Deduplicate identical concurrent Gemini requests so we never waste quota
+    is_owner = False
+    with _GEMINI_STATE_LOCK:
+        existing = _GEMINI_INFLIGHT.get(inflight_key)
+        if existing is None:
+            existing = {"event": threading.Event(), "result": None, "error": None}
+            _GEMINI_INFLIGHT[inflight_key] = existing
+            is_owner = True
+
+    if not is_owner:
+        wait_cap = min(15.0, total_budget_s)
+        finished = existing["event"].wait(timeout=wait_cap)
+        if finished and existing["result"] is not None:
+            logger.info(
+                "AI call deduplicated | provider=gemini gemini_key_configured=true model=%s status=200 error_category=none",
+                model,
+            )
+            return dict(existing["result"])
+        if finished and existing["error"] is not None:
+            raise RuntimeError(existing["error"])
+        raise RuntimeError("rate_limited: duplicate request already in progress; please wait a moment")
+
     generation_config: Dict[str, Any] = {"max_output_tokens": max_output_tokens}
     if thinking_level:
         generation_config["thinking_level"] = thinking_level
 
     if not _GEMINI_SEMAPHORE.acquire(blocking=False):
+        err_str = "concurrency_limit: too many simultaneous Gemini requests"
         logger.warning(
             "AI call skipped | provider=gemini gemini_key_configured=true model=%s status=busy error_category=concurrency_limit gemini_duration_ms=0",
             model,
         )
-        raise RuntimeError("concurrency_limit: too many simultaneous Gemini requests")
+        with _GEMINI_STATE_LOCK:
+            existing["error"] = err_str
+            existing["event"].set()
+            _GEMINI_INFLIGHT.pop(inflight_key, None)
+        raise RuntimeError(err_str)
 
     overall_start = time.monotonic()
+    shared_result: Optional[Dict[str, Any]] = None
+    shared_error: Optional[str] = None
     try:
         client = _get_gemini_client(genai, api_key, connect_timeout_s, timeout_s, write_timeout_s, pool_timeout_s)
-        last_error: Optional[tuple[Optional[int], str, str]] = None
+        last_error: Optional[Dict[str, Any]] = None
 
         for attempt in range(1, total_attempts + 1):
             remaining = deadline - time.monotonic()
@@ -697,32 +1030,74 @@ def _gemini_ai_answer(
             except Exception as exc:
                 attempt_ms = int((time.monotonic() - attempt_start) * 1000)
                 total_ms = int((time.monotonic() - overall_start) * 1000)
-                http_status, category, safe_msg = _classify_gemini_error(exc)
-                last_error = (http_status, category, safe_msg)
+                err_info = _classify_gemini_error_detailed(exc, model=model)
+                last_error = err_info
+                category = err_info["category"]
+                http_status = err_info["status"]
+                safe_msg = err_info["message"]
+                quota_scope = err_info["quota_scope"]
+                quota_id = err_info["quota_id"] or "none"
+                retry_after_s = err_info["retry_after_s"]
+
+                rem_after = deadline - time.monotonic()
+                cooldown_applied_s = 0.0
+                backoff_s = 0.0
+                will_retry = False
+
+                if attempt < total_attempts and category in TRANSIENT_GEMINI_ERRORS:
+                    backoff_s = _compute_backoff_seconds(attempt, retry_delay_s)
+                    if rem_after >= (backoff_s + 10.0):
+                        will_retry = True
+                elif category in RETRYABLE_RATE_LIMIT_ERRORS:
+                    # Only retry short per-minute rate limits that safely fit inside our budget
+                    if attempt < total_attempts and retry_after_s is not None and retry_after_s <= 12.0:
+                        backoff_s = _compute_backoff_seconds(attempt, retry_delay_s, retry_after_s=retry_after_s)
+                        if rem_after >= (backoff_s + 10.0):
+                            will_retry = True
+                    if not will_retry:
+                        cooldown_applied_s = (
+                            max(5.0, min(120.0, retry_after_s))
+                            if retry_after_s is not None
+                            else DEFAULT_GEMINI_RATE_LIMIT_COOLDOWN_SECONDS
+                        )
+                        _set_cooldown(cooldown_key, cooldown_applied_s, category, safe_msg, quota_scope)
+                elif category in QUOTA_EXHAUSTED_ERRORS:
+                    # Never retry exhausted daily/billing quota; engage circuit-breaker cooldown
+                    default_cd = _get_gemini_quota_cooldown()
+                    cooldown_applied_s = max(default_cd, min(900.0, retry_after_s)) if retry_after_s is not None else default_cd
+                    _set_cooldown(cooldown_key, cooldown_applied_s, category, safe_msg, quota_scope)
+
                 logger.warning(
-                    "AI call failed | provider=gemini gemini_key_configured=true model=%s attempt=%d/%d status=%s exc_type=%s error_category=%s connect_timeout_s=%.1f read_timeout_s=%.1f attempt_ms=%d gemini_duration_ms=%d",
+                    "AI call failed | provider=gemini gemini_key_configured=true model=%s attempt=%d/%d status=%s exc_type=%s error_category=%s quota_scope=%s quota_id=%s retry_after_s=%s backoff_ms=%d cooldown_s=%d will_retry=%s connect_timeout_s=%.1f read_timeout_s=%.1f attempt_ms=%d gemini_duration_ms=%d",
                     model,
                     attempt,
                     total_attempts,
                     http_status if http_status is not None else "none",
                     type(exc).__name__,
                     category,
+                    quota_scope,
+                    quota_id,
+                    f"{retry_after_s:.1f}" if retry_after_s is not None else "none",
+                    int(backoff_s * 1000),
+                    int(round(cooldown_applied_s)),
+                    str(will_retry).lower(),
                     connect_timeout_s,
                     timeout_s,
                     attempt_ms,
                     total_ms,
                 )
-                # Only retry transient network/timeout/5xx errors when enough budget remains
-                rem_after = deadline - time.monotonic()
-                if attempt < total_attempts and category in TRANSIENT_GEMINI_ERRORS and rem_after >= (retry_delay_s + 10.0):
-                    time.sleep(retry_delay_s)
+
+                if will_retry:
+                    time.sleep(backoff_s)
                     continue
-                raise RuntimeError(f"{category}: {safe_msg}") from exc
+                shared_error = f"{category}: {safe_msg}"
+                raise RuntimeError(shared_error) from exc
 
             attempt_ms = int((time.monotonic() - attempt_start) * 1000)
             total_ms = int((time.monotonic() - overall_start) * 1000)
             reply = (getattr(interaction, "output_text", None) or "").strip()
             if not reply:
+                shared_error = "empty_response: Gemini returned no text output"
                 logger.warning(
                     "AI call empty | provider=gemini gemini_key_configured=true model=%s attempt=%d/%d status=200 error_category=empty_response attempt_ms=%d gemini_duration_ms=%d",
                     model,
@@ -731,7 +1106,7 @@ def _gemini_ai_answer(
                     attempt_ms,
                     total_ms,
                 )
-                raise RuntimeError("empty_response: Gemini returned no text output")
+                raise RuntimeError(shared_error)
 
             logger.info(
                 "AI call ok | provider=gemini gemini_key_configured=true model=%s attempt=%d/%d status=200 error_category=none thinking=%s max_tokens=%d connect_timeout_s=%.1f read_timeout_s=%.1f attempt_ms=%d gemini_duration_ms=%d",
@@ -745,19 +1120,27 @@ def _gemini_ai_answer(
                 attempt_ms,
                 total_ms,
             )
-            return {
+            shared_result = {
                 "mode": "external",
                 "provider": "gemini",
                 "model": model,
                 "reply": reply,
                 "geminiDurationMs": total_ms,
             }
+            return dict(shared_result)
 
         if last_error:
-            raise RuntimeError(f"{last_error[1]}: {last_error[2]}")
-        raise RuntimeError("timeout: Gemini request exceeded total time budget")
+            shared_error = f"{last_error['category']}: {last_error['message']}"
+            raise RuntimeError(shared_error)
+        shared_error = "timeout: Gemini request exceeded total time budget"
+        raise RuntimeError(shared_error)
     finally:
         _GEMINI_SEMAPHORE.release()
+        with _GEMINI_STATE_LOCK:
+            existing["result"] = shared_result
+            existing["error"] = shared_error
+            existing["event"].set()
+            _GEMINI_INFLIGHT.pop(inflight_key, None)
 
 
 def _external_ai_answer(
