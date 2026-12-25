@@ -115,13 +115,16 @@ export const GamingAssistant: React.FC = () => {
         },
       ]);
     } catch (err) {
+      const prefix = isDesktop
+        ? 'Sorry, I encountered an error while querying system telemetry:'
+        : 'Sorry, I encountered an error contacting the GameAssist API:';
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           role: 'assistant',
           mode: 'local',
-          text: `Sorry, I encountered an error while querying system telemetry: ${err instanceof Error ? err.message : String(err)}`,
+          text: `${prefix} ${err instanceof Error ? err.message : String(err)}`,
         },
       ]);
     } finally {

@@ -693,3 +693,38 @@ class TestWebApiEndpoints:
         from google.genai._gaos.types.interactions import model as model_mod
         lit_args = typing.get_args(typing.get_args(model_mod.Model)[0])
         assert "gemini-helium" in lit_args
+
+        # Confirm HTTP 429 hits the transport EXACTLY ONCE (no hidden SDK retry storm!)
+        hit_count = 0
+
+        def _handler_429(request: httpx.Request) -> httpx.Response:
+            nonlocal hit_count
+            hit_count += 1
+            return httpx.Response(
+                429,
+                headers={"Retry-After": "30", "Content-Type": "application/json"},
+                json={"error": {"code": 429, "message": "Quota exceeded for quota metric.", "status": "RESOURCE_EXHAUSTED"}},
+            )
+
+        from google.genai import types as gtypes
+        mock_client = genai.Client(
+            api_key="AIza-DUMMY-MOCK-429",
+            http_options=gtypes.HttpOptions(
+                retry_options=gtypes.HttpRetryOptions(attempts=1),
+                client_args={
+                    "timeout": httpx.Timeout(connect=10.0, read=35.0, write=15.0, pool=10.0),
+                    "transport": httpx.MockTransport(_handler_429),
+                },
+            ),
+        )
+        with pytest.raises(Exception) as exc_info:
+            mock_client.interactions.create(
+                model="gemini-helium",
+                input="ping",
+                store=False,
+                automatic_continuation=False,
+            )
+        assert hit_count == 1
+        st_429, cat_429, _ = assistant_mod._classify_gemini_error(exc_info.value)
+        assert st_429 == 429
+        assert cat_429 == "quota_exceeded"
