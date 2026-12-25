@@ -73,9 +73,11 @@ GameAssist/
 | `npm run dev:web` | Start Vite web dev server (`http://localhost:5173`) |
 | `npm run build:web` | Type-check and build web bundle into **`dist-web/`** |
 | `npm run preview:web` | Preview built web bundle locally (`http://localhost:4173`) |
+| `npm run start:api` | Start the cloud/web FastAPI backend (`http://localhost:8000`) |
 | `npm run dev:desktop` | Start Vite + Electron desktop app with HMR (`npm run dev`) |
 | `npm run build:desktop` | Type-check and build Electron renderer into **`dist/`** |
-| `npm run start` | Launch production Electron desktop window |
+| `npm run start` | Platform-aware launcher (FastAPI on Render/headless Linux; Electron on desktop) |
+| `npm run start:desktop` | Launch production Electron desktop window |
 | `npm run build:backend` | Bundle Python IPC backend with PyInstaller (`backend/bin/gameassist-backend.exe`) |
 | `npm run pack:win` | Build unpacked Windows desktop folder (`release/win-unpacked/`) |
 | `npm run dist:win` | Build Windows **NSIS x64 installer** + portable `.exe` (`release/`) |

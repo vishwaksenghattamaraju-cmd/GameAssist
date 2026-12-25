@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: gameassist-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements-api.txt
+    startCommand: uvicorn backend.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: GAMEASSIST_AI_PROVIDER
+        value: gemini
+      - key: GAMEASSIST_AI_ENABLED
+        value: "true"
+      - key: GAMEASSIST_AI_MODEL
+        value: gemini-helium
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_TIMEOUT_SECONDS
+        value: "35"
+      - key: GEMINI_TOTAL_BUDGET_SECONDS
+        value: "50"
+      - key: GEMINI_MAX_OUTPUT_TOKENS
+        value: "900"
+      - key: GEMINI_THINKING_LEVEL
+        value: low
+      - key: GAMEASSIST_CORS_ORIGINS
+        value: https://gamevoid-seven.vercel.app

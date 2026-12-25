@@ -10,6 +10,7 @@
     "dev:web": "vite --mode web",
     "build:web": "tsc --noEmit && vite build --mode web",
     "preview:web": "vite preview --mode web",
+    "start:api": "uvicorn backend.api:app --host 0.0.0.0 --port 8000",
     "dev:desktop": "npm run dev",
     "build:desktop": "tsc --noEmit && vite build",
     "dev:renderer": "vite",
@@ -17,7 +18,8 @@
     "dev": "concurrently -k \"npm run dev:renderer\" \"npm run dev:electron\"",
     "build": "tsc --noEmit && vite build",
     "build:backend": "powershell -ExecutionPolicy Bypass -File scripts/build-backend.ps1",
-    "start": "node electron/launch.cjs",
+    "start": "node scripts/start.cjs",
+    "start:desktop": "node electron/launch.cjs",
     "pack:win": "npm run build:desktop && electron-builder --win --dir",
     "dist:win": "npm run build:desktop && electron-builder --win"
   },
