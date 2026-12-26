@@ -14,7 +14,7 @@ import { getApi, getBrowserDetectedHints } from '../lib/api';
 import { formatClock, formatStorageGB, formatUptime } from '../lib/format';
 
 const SpecRow: React.FC<{ label: string; value: string | number | null | undefined }> = ({ label, value }) => (
-  <div className="flex items-center justify-between py-2 border-b border-obsidian-700/40 last:border-b-0 text-xs gap-4">
+  <div className="flex items-center justify-between py-2 border-b border-[#34404D]/40 last:border-b-0 text-xs gap-4">
     <span className="text-slate-400 shrink-0">{label}</span>
     <span className="text-slate-100 font-mono text-right truncate" title={String(value ?? 'Unavailable')}>
       {value != null && value !== '' ? value : 'Unavailable'}
@@ -84,10 +84,10 @@ export const HardwareDetails: React.FC = () => {
         <div className="ga-card">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-accent-soft" />
+              <Cpu className="w-4 h-4 text-accent" />
               Processor (CPU)
             </h3>
-            <span className="ga-badge bg-accent/15 text-accent-soft border border-accent/30">
+            <span className="ga-badge bg-accent/15 text-accent border border-accent/30">
               Tier {hardware.cpu.tier.score}/100
             </span>
           </div>
@@ -105,10 +105,10 @@ export const HardwareDetails: React.FC = () => {
         <div className="ga-card">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
-              <Monitor className="w-4 h-4 text-emerald-400" />
+              <Monitor className="w-4 h-4 text-[#39B98A]" />
               Operating System & Platform
             </h3>
-            <span className="ga-badge bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            <span className="ga-badge bg-[#39B98A]/15 text-[#39B98A] border border-[#39B98A]/30">
               {hardware.os.architecture}
             </span>
           </div>
@@ -133,19 +133,19 @@ export const HardwareDetails: React.FC = () => {
       {/* GPUs (Multi-GPU cards) */}
       <div className="space-y-3">
         <div className="flex items-center gap-2">
-          <Zap className="w-4 h-4 text-sky-400" />
+          <Zap className="w-4 h-4 text-[#AEBBC8]" />
           <h3 className="font-display-gaming text-lg font-bold text-white">
             Graphics Adapters ({hardware.gpus.length})
           </h3>
           {hardware.hasMultiGpu && (
-            <span className="ga-badge bg-sky-500/15 text-sky-300 border border-sky-500/30">Multi-GPU Detected</span>
+            <span className="ga-badge bg-[#AEBBC8]/15 text-[#D2DCE6] border border-[#AEBBC8]/30">Multi-GPU Detected</span>
           )}
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {hardware.gpus.map((gpu) => {
             const isPrimary = hardware.primaryGpu?.id === gpu.id;
             return (
-              <div key={gpu.id} className={`ga-card ${isPrimary ? 'border-sky-500/40' : ''}`}>
+              <div key={gpu.id} className={`ga-card ${isPrimary ? 'border-[#AEBBC8]/40' : ''}`}>
                 <div className="flex items-start justify-between gap-3 mb-3">
                   <div className="min-w-0">
                     <h4 className="font-semibold text-white text-sm truncate">{gpu.name}</h4>
@@ -157,7 +157,7 @@ export const HardwareDetails: React.FC = () => {
                     className={`ga-badge shrink-0 ${
                       gpu.isIntegrated
                         ? 'bg-slate-700/60 text-slate-300 border border-slate-600/60'
-                        : 'bg-sky-500/15 text-sky-300 border border-sky-500/35'
+                        : 'bg-[#AEBBC8]/15 text-[#D2DCE6] border border-[#AEBBC8]/35'
                     }`}
                   >
                     {gpu.type}
@@ -176,7 +176,7 @@ export const HardwareDetails: React.FC = () => {
                 />
                 <SpecRow label="Gaming Tier (Estimate)" value={`${gpu.tier.score}/100 · ${gpu.tier.label}`} />
                 {gpu.vramNote && (
-                  <p className="text-[11px] text-amber-300/85 mt-2 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-1.5">
+                  <p className="text-[11px] text-[#E5A84B]/85 mt-2 bg-[#E5A84B]/10 border border-[#E5A84B]/20 rounded-lg px-2.5 py-1.5">
                     {gpu.vramNote}
                   </p>
                 )}
@@ -191,20 +191,20 @@ export const HardwareDetails: React.FC = () => {
         <div className="ga-card">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
-              <MemoryStick className="w-4 h-4 text-purple-400" />
+              <MemoryStick className="w-4 h-4 text-[#8EA9C1]" />
               Memory Modules ({hardware.memory.moduleCount || 'Unknown'})
             </h3>
-            <span className="font-mono text-xs text-purple-300">
+            <span className="font-mono text-xs text-[#AEBBC8]">
               {formatStorageGB(hardware.memory.totalBytes, settings.storageUnit)}
             </span>
           </div>
           {hardware.memory.modules.length > 0 ? (
             <div className="space-y-2.5">
               {hardware.memory.modules.map((m, i) => (
-                <div key={i} className="rounded-xl bg-obsidian-900/70 border border-obsidian-700/60 p-3 text-xs">
+                <div key={i} className="rounded-xl bg-obsidian-900/70 border border-[#34404D]/60 p-3 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-white">{m.slot}</span>
-                    <span className="font-mono text-purple-300">
+                    <span className="font-mono text-[#AEBBC8]">
                       {formatStorageGB(m.capacityBytes, settings.storageUnit)}
                       {m.speedMHz ? ` · ${m.speedMHz} MHz` : ''}
                     </span>
@@ -223,16 +223,16 @@ export const HardwareDetails: React.FC = () => {
         <div className="ga-card">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
-              <HardDrive className="w-4 h-4 text-amber-400" />
+              <HardDrive className="w-4 h-4 text-[#E5A84B]" />
               Storage Drives & Volumes
             </h3>
-            <span className={`ga-badge ${hardware.storage.hasSSD ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'}`}>
+            <span className={`ga-badge ${hardware.storage.hasSSD ? 'bg-[#39B98A]/15 text-[#39B98A] border border-[#39B98A]/30' : 'bg-[#E5A84B]/15 text-[#E5A84B] border border-[#E5A84B]/30'}`}>
               {hardware.storage.hasSSD ? 'SSD Detected' : 'HDD / Unknown'}
             </span>
           </div>
           <div className="space-y-3">
             {hardware.storage.volumes.map((v) => (
-              <div key={v.device} className="rounded-xl bg-obsidian-900/70 border border-obsidian-700/60 p-3">
+              <div key={v.device} className="rounded-xl bg-obsidian-900/70 border border-[#34404D]/60 p-3">
                 <div className="flex justify-between text-xs mb-1.5">
                   <span className="font-semibold text-white">{v.device} <span className="text-slate-500 font-normal">({v.fstype})</span></span>
                   <span className="font-mono text-slate-300">
@@ -241,14 +241,14 @@ export const HardwareDetails: React.FC = () => {
                 </div>
                 <div className="h-2 rounded-full bg-obsidian-950 overflow-hidden">
                   <div
-                    className={`h-full rounded-full ${v.percent >= 88 ? 'bg-rose-500' : v.percent >= 75 ? 'bg-amber-400' : 'bg-accent'}`}
+                    className={`h-full rounded-full ${v.percent >= 88 ? 'bg-[#E16B6B]' : v.percent >= 75 ? 'bg-[#E5A84B]' : 'bg-accent'}`}
                     style={{ width: `${v.percent}%` }}
                   />
                 </div>
               </div>
             ))}
             {hardware.storage.physicalDisks.length > 0 && (
-              <div className="pt-2 border-t border-obsidian-700/50 space-y-1.5">
+              <div className="pt-2 border-t border-[#34404D]/50 space-y-1.5">
                 {hardware.storage.physicalDisks.map((d, i) => (
                   <div key={i} className="flex items-center justify-between text-[11px] text-slate-400">
                     <span className="flex items-center gap-1.5 truncate">

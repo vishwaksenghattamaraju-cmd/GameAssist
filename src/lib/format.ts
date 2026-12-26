@@ -60,10 +60,10 @@ export function formatRelativeTime(iso: string | null | undefined): string {
 export function themeHex(theme: 'green' | 'blue' | 'purple'): { primary: string; soft: string; alt: string } {
   switch (theme) {
     case 'blue':
-      return { primary: '#38bdf8', soft: '#7dd3fc', alt: '#6366f1' };
+      return { primary: '#AEBBC8', soft: '#D2DCE6', alt: '#6F8EA8' };
     case 'purple':
-      return { primary: '#a855f7', soft: '#c084fc', alt: '#ec4899' };
+      return { primary: '#C88F5A', soft: '#E0B07E', alt: '#D6A84F' };
     default:
-      return { primary: '#10b981', soft: '#4ade80', alt: '#06b6d4' };
+      return { primary: '#D6A84F', soft: '#E4BF74', alt: '#AEBBC8' };
   }
 }

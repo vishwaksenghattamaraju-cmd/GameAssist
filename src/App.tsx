@@ -15,7 +15,7 @@ import { ProcessMonitor } from './pages/ProcessMonitor';
 import { Settings } from './pages/Settings';
 
 const MainShell: React.FC = () => {
-  const { page, backendStatus, backendError, refreshHardware, settings, isDesktop } = useApp();
+  const { page, backendStatus, backendError, refreshHardware, isDesktop } = useApp();
 
   const renderPage = () => {
     switch (page) {
@@ -42,45 +42,30 @@ const MainShell: React.FC = () => {
     }
   };
 
-  const showVideo = settings.videoBackground !== false;
-  const dimOpacity = Math.max(10, Math.min(90, settings.videoDimOpacity ?? 45)) / 100;
-
   return (
-    <div className="relative flex h-screen w-screen overflow-hidden bg-obsidian-950">
-      {/* Full-bleed blurred animated video background (isolated layer) */}
-      {showVideo && (
-        <video
-          src="./background.mp4"
-          autoPlay
-          loop
-          muted
-          playsInline
-          aria-hidden="true"
-          className="background-video"
-        />
-      )}
-      {/* Semi-transparent dark overlay + subtle accent grid */}
-      <div
-        aria-hidden="true"
-        className="background-overlay bg-gaming-grid"
-        style={{ backgroundColor: showVideo ? `rgba(5, 8, 15, ${dimOpacity})` : '#07090e' }}
-      />
+    <div className="relative flex h-screen w-screen overflow-hidden bg-[#080D13]">
+      {/* Static Metallic Night ambient background (no video rendered or loaded) */}
+      <div aria-hidden="true" className="static-metallic-bg" />
 
       {/* Sharp foreground application shell */}
       <div className="main-content flex h-full w-full overflow-hidden">
         <Sidebar />
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
           <TopBar />
-          <main className="flex-1 overflow-y-auto px-6 py-5">
+          <main
+            className={`flex-1 px-6 py-5 ${
+              page === 'assistant' ? 'flex flex-col min-h-0 overflow-hidden' : 'overflow-y-auto'
+            }`}
+          >
             {backendStatus === 'error' && (
-              <div className="mb-5 ga-card border-rose-500/45 bg-rose-500/10 flex flex-wrap items-center justify-between gap-4">
+              <div className="mb-5 shrink-0 ga-card border-[#E16B6B]/50 bg-[#E16B6B]/10 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-5 h-5 text-[#E16B6B] shrink-0 mt-0.5" />
                   <div>
-                    <h3 className="text-sm font-semibold text-rose-200">
+                    <h3 className="text-sm font-semibold text-[#F4B4B4]">
                     {isDesktop ? 'Monitoring Backend Connection Error' : 'Web API Connection Error'}
                   </h3>
-                    <p className="text-xs text-slate-300 mt-0.5 font-mono break-all">{backendError}</p>
+                    <p className="text-xs text-[#9BA8B5] mt-0.5 font-mono break-all">{backendError}</p>
                   </div>
                 </div>
                 <button onClick={() => refreshHardware()} className="ga-btn-secondary text-xs">

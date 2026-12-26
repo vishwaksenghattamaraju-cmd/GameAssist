@@ -11,12 +11,12 @@ export const ToastContainer: React.FC = () => {
       {toasts.map((t) => {
         const style =
           t.type === 'success'
-            ? 'border-emerald-500/40 bg-obsidian-850/95 text-emerald-200'
+            ? 'border-[#39B98A]/45 bg-[#141E29]/95 text-[#39B98A]'
             : t.type === 'error'
-            ? 'border-rose-500/45 bg-obsidian-850/95 text-rose-200'
+            ? 'border-[#E16B6B]/50 bg-[#141E29]/95 text-[#E16B6B]'
             : t.type === 'warning'
-            ? 'border-amber-500/45 bg-obsidian-850/95 text-amber-200'
-            : 'border-sky-500/40 bg-obsidian-850/95 text-sky-200';
+            ? 'border-[#E5A84B]/50 bg-[#141E29]/95 text-[#E5A84B]'
+            : 'border-[#AEBBC8]/45 bg-[#141E29]/95 text-[#AEBBC8]';
         const Icon =
           t.type === 'success'
             ? CheckCircle2

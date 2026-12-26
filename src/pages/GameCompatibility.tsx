@@ -17,22 +17,22 @@ const VERDICT_STYLES: Record<
   { badge: string; icon: React.FC<{ className?: string }>; label: string }
 > = {
   recommended: {
-    badge: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35',
+    badge: 'bg-[#39B98A]/15 text-[#39B98A] border border-[#39B98A]/35',
     icon: CheckCircle2,
     label: 'Recommended',
   },
   minimum: {
-    badge: 'bg-sky-500/15 text-sky-300 border border-sky-500/35',
+    badge: 'bg-[#AEBBC8]/15 text-[#D2DCE6] border border-[#AEBBC8]/35',
     icon: CheckCircle2,
     label: 'Minimum',
   },
   issues: {
-    badge: 'bg-amber-500/15 text-amber-300 border border-amber-500/35',
+    badge: 'bg-[#E5A84B]/15 text-[#E5A84B] border border-[#E5A84B]/35',
     icon: AlertTriangle,
     label: 'Potential Issues',
   },
   insufficient: {
-    badge: 'bg-rose-500/15 text-rose-300 border border-rose-500/35',
+    badge: 'bg-[#E16B6B]/15 text-[#F2A3A3] border border-[#E16B6B]/35',
     icon: XCircle,
     label: 'Insufficient',
   },
@@ -123,7 +123,7 @@ export const GameCompatibility: React.FC = () => {
   }
 
   if (error) {
-    return <div className="ga-card border-rose-500/40 text-sm text-rose-300">Failed to load compatibility database: {error}</div>;
+    return <div className="ga-card border-[#E16B6B]/40 text-sm text-[#F2A3A3]">Failed to load compatibility database: {error}</div>;
   }
 
   if (!isDesktop && !webSpec) {
@@ -152,9 +152,9 @@ export const GameCompatibility: React.FC = () => {
               <div className="flex items-center gap-3">
                 <div
                   className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: `${g.accent || '#10b981'}22` }}
+                  style={{ backgroundColor: `${g.accent || '#39B98A'}22` }}
                 >
-                  <Gamepad2 className="w-4 h-4" style={{ color: g.accent || '#4ade80' }} />
+                  <Gamepad2 className="w-4 h-4" style={{ color: g.accent || '#39B98A' }} />
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-white truncate">{g.title}</p>
@@ -179,7 +179,7 @@ export const GameCompatibility: React.FC = () => {
           <span className="text-slate-300">
             Comparing <strong className="text-white">user-provided specs:</strong> {webSpec.cpu} · {webSpec.gpu} · {webSpec.ramGB} GB RAM · {webSpec.storageGB} GB free
           </span>
-          <button onClick={clearWebHardwareSpec} className="text-accent-soft hover:underline">
+          <button onClick={clearWebHardwareSpec} className="text-accent hover:underline">
             Edit Specs
           </button>
         </div>
@@ -208,8 +208,8 @@ export const GameCompatibility: React.FC = () => {
               onClick={() => setFilter(key)}
               className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
                 filter === key
-                  ? 'bg-accent/15 text-accent-soft border-accent/40'
-                  : 'bg-obsidian-900 text-slate-400 border-obsidian-700 hover:text-slate-200'
+                  ? 'bg-accent/15 text-accent border-accent/40'
+                  : 'bg-obsidian-900 text-slate-400 border-[#34404D] hover:text-slate-200'
               }`}
             >
               {label}
@@ -236,15 +236,15 @@ export const GameCompatibility: React.FC = () => {
                   className={`w-full text-left p-3.5 rounded-2xl border transition flex items-center justify-between gap-3 ${
                     isSelected
                       ? 'bg-obsidian-800 border-accent/50 shadow-glow'
-                      : 'bg-obsidian-850/85 border-obsidian-700/70 hover:border-obsidian-600'
+                      : 'bg-obsidian-850/85 border-[#34404D]/70 hover:border-[#465463]'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-white/10"
-                      style={{ backgroundColor: `${r.game.accent || '#10b981'}22` }}
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-[#34404D]/80"
+                      style={{ backgroundColor: `${r.game.accent || '#39B98A'}22` }}
                     >
-                      <Gamepad2 className="w-5 h-5" style={{ color: r.game.accent || '#4ade80' }} />
+                      <Gamepad2 className="w-5 h-5" style={{ color: r.game.accent || '#39B98A' }} />
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-white truncate">{r.game.title}</p>
@@ -266,7 +266,7 @@ export const GameCompatibility: React.FC = () => {
         {/* Selected Game Detail Comparison */}
         {selected && (
           <div className="xl:col-span-3 ga-card space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-obsidian-700/60">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[#34404D]/60">
               <div>
                 <h3 className="font-display-gaming text-2xl font-bold text-white">{selected.game.title}</h3>
                 <p className="text-xs text-slate-400 mt-0.5">
@@ -278,7 +278,7 @@ export const GameCompatibility: React.FC = () => {
               </span>
             </div>
 
-            <div className="rounded-xl bg-obsidian-900/75 border border-obsidian-700/70 p-4 text-xs text-slate-200 leading-relaxed">
+            <div className="rounded-xl bg-obsidian-900/75 border border-[#34404D]/70 p-4 text-xs text-slate-200 leading-relaxed">
               {selected.summary}
             </div>
 
@@ -287,10 +287,10 @@ export const GameCompatibility: React.FC = () => {
               {selected.checks.map((c) => {
                 const chipClass =
                   c.status === 'recommended'
-                    ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/35'
+                    ? 'text-[#39B98A] bg-[#39B98A]/15 border-[#39B98A]/35'
                     : c.status === 'minimum'
-                    ? 'text-sky-300 bg-sky-500/15 border-sky-500/35'
-                    : 'text-rose-300 bg-rose-500/15 border-rose-500/35';
+                    ? 'text-[#D2DCE6] bg-[#AEBBC8]/15 border-[#AEBBC8]/35'
+                    : 'text-[#F2A3A3] bg-[#E16B6B]/15 border-[#E16B6B]/35';
                 const label =
                   c.status === 'recommended'
                     ? 'Meets Rec'
@@ -298,7 +298,7 @@ export const GameCompatibility: React.FC = () => {
                     ? 'Meets Min'
                     : 'Below Min';
                 return (
-                  <div key={c.component} className="rounded-xl bg-obsidian-900/60 border border-obsidian-700/60 p-3.5 space-y-2">
+                  <div key={c.component} className="rounded-xl bg-obsidian-900/60 border border-[#34404D]/60 p-3.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold text-white">{c.component}</span>
                       <span className={`ga-badge border ${chipClass}`}>{label}</span>
@@ -324,8 +324,8 @@ export const GameCompatibility: React.FC = () => {
             </div>
 
             {selected.game.notes && (
-              <div className="flex items-start gap-2 text-xs text-sky-200 bg-sky-500/10 border border-sky-500/25 rounded-xl px-3.5 py-2.5">
-                <Info className="w-4 h-4 shrink-0 mt-0.5 text-sky-400" />
+              <div className="flex items-start gap-2 text-xs text-[#D2DCE6] bg-[#AEBBC8]/10 border border-[#AEBBC8]/25 rounded-xl px-3.5 py-2.5">
+                <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#AEBBC8]" />
                 <span>
                   <strong>Game Note:</strong> {selected.game.notes}
                 </span>

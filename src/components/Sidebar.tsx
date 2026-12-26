@@ -11,8 +11,8 @@ import {
   Pause,
   Play,
   Settings,
-  Sparkles,
 } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 import { useApp } from '../context/AppContext';
 import type { PageId } from '../types';
 
@@ -34,13 +34,13 @@ export const Sidebar: React.FC = () => {
   const statusColor =
     backendStatus === 'online'
       ? !isDesktop
-        ? 'bg-sky-400 shadow-[0_0_8px_#38bdf8]'
+        ? 'bg-[#39B98A]'
         : monitoring
-        ? 'bg-emerald-400 shadow-[0_0_8px_#4ade80]'
-        : 'bg-amber-400'
+        ? 'bg-[#39B98A]'
+        : 'bg-[#E5A84B]'
       : backendStatus === 'connecting'
-      ? 'bg-sky-400 animate-pulse'
-      : 'bg-rose-500';
+      ? 'bg-[#AEBBC8] animate-pulse'
+      : 'bg-[#E16B6B]';
 
   const statusLabel =
     backendStatus === 'online'
@@ -56,18 +56,16 @@ export const Sidebar: React.FC = () => {
       : 'Backend Error';
 
   return (
-    <aside className="w-[252px] shrink-0 bg-obsidian-950/65 backdrop-blur-xl border-r border-white/10 flex flex-col select-none">
+    <aside className="w-[252px] shrink-0 bg-[#0D141D]/90 backdrop-blur-xl border-r border-[#34404D]/85 flex flex-col select-none">
       {/* Brand header */}
-      <div className="px-5 pt-5 pb-4 border-b border-obsidian-700/60">
+      <div className="px-5 pt-5 pb-4 border-b border-[#34404D]/70">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-accent/25 to-accent-alt/20 border border-accent/40 flex items-center justify-center shadow-glow">
-            <Sparkles className="w-5 h-5 text-accent-soft" />
-          </div>
+          <BrandLogo size={38} className="shrink-0 drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]" />
           <div>
-            <h1 className="font-display-gaming text-xl font-bold tracking-wider text-white leading-none">
-              GAME<span className="text-accent-soft">ASSIST</span>
+            <h1 className="font-display-gaming text-xl font-bold tracking-wider text-[#F2F4F7] leading-none">
+              GAME<span className="text-accent">ASSIST</span>
             </h1>
-            <p className="text-[11px] text-slate-400 mt-1">Smart Gaming Assistant</p>
+            <p className="text-[11px] text-[#9BA8B5] mt-1">Smart Gaming Assistant</p>
           </div>
         </div>
       </div>
@@ -81,20 +79,23 @@ export const Sidebar: React.FC = () => {
             <button
               key={item.id}
               onClick={() => setPage(item.id)}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 group ${
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 group relative ${
                 active
-                  ? 'bg-accent/15 text-accent-soft border border-accent/35 shadow-[0_0_20px_rgb(var(--accent-rgb)/0.12)]'
-                  : 'text-slate-400 hover:text-slate-100 hover:bg-obsidian-800/80 border border-transparent'
+                  ? 'bg-accent/15 text-[#F2F4F7] border border-accent/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                  : 'text-[#9BA8B5] hover:text-[#F2F4F7] hover:bg-[#1B2734]/75 border border-transparent'
               }`}
             >
+              {active && (
+                <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-accent" />
+              )}
               <Icon
-                className={`w-[18px] h-[18px] shrink-0 transition-transform ${
-                  active ? 'text-accent-soft' : 'text-slate-500 group-hover:text-slate-300'
+                className={`w-[18px] h-[18px] shrink-0 transition-colors ${
+                  active ? 'text-accent' : 'text-[#AEBBC8]/75 group-hover:text-[#AEBBC8]'
                 }`}
               />
               <span className="truncate flex-1 text-left">{item.label}</span>
               {item.id === 'library' && library.length > 0 && (
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-obsidian-750 text-slate-300">
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-[#1B2734] text-[#AEBBC8] border border-[#34404D]">
                   {library.length}
                 </span>
               )}
@@ -104,13 +105,13 @@ export const Sidebar: React.FC = () => {
       </nav>
 
       {/* Monitoring status & toggle */}
-      <div className="p-3.5 border-t border-obsidian-700/60 bg-obsidian-950/50 space-y-2.5">
+      <div className="p-3.5 border-t border-[#34404D]/70 bg-[#080D13]/55 space-y-2.5">
         <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
+          <div className="flex items-center gap-2 text-xs font-medium text-[#F2F4F7]">
             <span className={`w-2 h-2 rounded-full ${statusColor}`} />
             <span>{statusLabel}</span>
           </div>
-          <span className="text-[10px] font-mono text-slate-500">v1.0</span>
+          <span className="text-[10px] font-mono text-[#7B8A99]">v1.0</span>
         </div>
         {isDesktop ? (
           <button
@@ -118,8 +119,8 @@ export const Sidebar: React.FC = () => {
             disabled={backendStatus !== 'online'}
             className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-semibold border transition-all disabled:opacity-40 ${
               monitoring
-                ? 'bg-obsidian-800 text-slate-200 border-obsidian-600 hover:border-amber-500/50 hover:text-amber-300'
-                : 'bg-accent/15 text-accent-soft border-accent/40 hover:bg-accent/25'
+                ? 'bg-[#1B2734] text-[#F2F4F7] border-[#34404D] hover:border-[#E5A84B]/60 hover:text-[#E5A84B]'
+                : 'bg-accent/15 text-accent border-accent/45 hover:bg-accent/25'
             }`}
           >
             {monitoring ? (
@@ -135,7 +136,7 @@ export const Sidebar: React.FC = () => {
             )}
           </button>
         ) : (
-          <div className="text-[11px] text-slate-400 text-center py-1 px-2 rounded-lg bg-obsidian-900/70 border border-white/10">
+          <div className="text-[11px] text-[#9BA8B5] text-center py-1 px-2 rounded-lg bg-[#141E29]/80 border border-[#34404D]/80">
             Live metrics require Desktop (.exe)
           </div>
         )}

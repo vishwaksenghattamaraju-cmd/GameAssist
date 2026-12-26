@@ -8,8 +8,8 @@
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],
   "orientation": "any",
-  "background_color": "#07090e",
-  "theme_color": "#0b0e16",
+  "background_color": "#080D13",
+  "theme_color": "#0D141D",
   "categories": ["utilities", "games"],
   "icons": [
     {

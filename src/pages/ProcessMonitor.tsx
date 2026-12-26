@@ -58,7 +58,7 @@ export const ProcessMonitor: React.FC = () => {
   if (!isDesktop) {
     return (
       <div className="ga-card max-w-2xl space-y-3 animate-fade-in-up">
-        <div className="flex items-center gap-2 text-sky-300 font-display-gaming text-xl font-bold">
+        <div className="flex items-center gap-2 text-[#D2DCE6] font-display-gaming text-xl font-bold">
           <ShieldAlert className="w-5 h-5" />
           Process Monitor Requires Windows Desktop App
         </div>
@@ -98,8 +98,8 @@ export const ProcessMonitor: React.FC = () => {
   return (
     <div className="space-y-4 animate-fade-in-up">
       {/* Safety banner */}
-      <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-obsidian-850 border border-obsidian-700/70 text-xs text-slate-300">
-        <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
+      <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-obsidian-850 border border-[#34404D]/70 text-xs text-slate-300">
+        <ShieldAlert className="w-4 h-4 text-[#E5A84B] shrink-0" />
         <span>
           GameAssist <strong className="text-white">never terminates processes automatically</strong>. Closing a process always requires your explicit confirmation, and critical Windows services are clearly flagged.
         </span>
@@ -123,19 +123,19 @@ export const ProcessMonitor: React.FC = () => {
               type="checkbox"
               checked={hideSystem}
               onChange={(e) => setHideSystem(e.target.checked)}
-              className="rounded border-obsidian-600 bg-obsidian-900 accent-emerald-500"
+              className="rounded border-[#465463] bg-obsidian-900 accent-[#D6A84F]"
             />
             Hide System
           </label>
 
-          <div className="flex items-center gap-1 rounded-xl bg-obsidian-900 border border-obsidian-700 p-0.5 text-xs">
+          <div className="flex items-center gap-1 rounded-xl bg-obsidian-900 border border-[#34404D] p-0.5 text-xs">
             <ArrowDownWideNarrow className="w-3.5 h-3.5 text-slate-500 ml-2 mr-1" />
             {(['cpu', 'memory', 'name'] as const).map((k) => (
               <button
                 key={k}
                 onClick={() => setSortBy(k)}
                 className={`px-2.5 py-1 rounded-lg capitalize font-medium transition ${
-                  sortBy === k ? 'bg-accent/20 text-accent-soft' : 'text-slate-400 hover:text-slate-200'
+                  sortBy === k ? 'bg-accent/20 text-accent' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 {k === 'memory' ? 'RAM' : k}
@@ -152,7 +152,7 @@ export const ProcessMonitor: React.FC = () => {
 
       {/* Table */}
       <div className="ga-card p-0 overflow-hidden">
-        <div className="px-5 py-3 border-b border-obsidian-700/60 flex items-center justify-between text-xs text-slate-400">
+        <div className="px-5 py-3 border-b border-[#34404D]/60 flex items-center justify-between text-xs text-slate-400">
           <span>
             Showing <strong className="text-slate-200">{filtered.length}</strong> of {totalCount} active processes
           </span>
@@ -161,7 +161,7 @@ export const ProcessMonitor: React.FC = () => {
 
         <div className="overflow-x-auto max-h-[60vh] overflow-y-auto">
           <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 bg-obsidian-900/95 backdrop-blur border-b border-obsidian-700/70 text-[11px] uppercase tracking-wider text-slate-400">
+            <thead className="sticky top-0 bg-obsidian-900/95 backdrop-blur border-b border-[#34404D]/70 text-[11px] uppercase tracking-wider text-slate-400">
               <tr>
                 <th className="py-2.5 px-5 font-semibold">Process</th>
                 <th className="py-2.5 px-3 font-semibold">PID</th>
@@ -190,12 +190,12 @@ export const ProcessMonitor: React.FC = () => {
                     p.type === 'System'
                       ? 'bg-slate-700/50 text-slate-300 border-slate-600/60'
                       : p.type === 'Game'
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                      ? 'bg-[#39B98A]/15 text-[#39B98A] border-[#39B98A]/35'
                       : p.type === 'Browser'
-                      ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                      ? 'bg-[#AEBBC8]/15 text-[#D2DCE6] border-[#AEBBC8]/30'
                       : p.type === 'Game Launcher'
-                      ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
-                      : 'bg-obsidian-750 text-slate-300 border-obsidian-600/60';
+                      ? 'bg-[#6F8EA8]/15 text-[#AEBBC8] border-[#6F8EA8]/30'
+                      : 'bg-obsidian-750 text-slate-300 border-[#465463]/60';
                   return (
                     <tr key={p.pid} className="hover:bg-obsidian-800/60 transition">
                       <td className="py-2.5 px-5">
@@ -206,7 +206,7 @@ export const ProcessMonitor: React.FC = () => {
                           {p.isCritical && (
                             <span
                               title={p.criticalReason || 'Critical system process'}
-                              className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0"
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#E5A84B]/15 text-[#E5A84B] border border-[#E5A84B]/30 shrink-0"
                             >
                               <AlertTriangle className="w-2.5 h-2.5" />
                               Core
@@ -220,10 +220,10 @@ export const ProcessMonitor: React.FC = () => {
                           {p.type}
                         </span>
                       </td>
-                      <td className={`py-2.5 px-3 font-mono text-right font-semibold ${p.cpuPercent >= 15 ? 'text-rose-400' : p.cpuPercent >= 5 ? 'text-amber-300' : 'text-slate-300'}`}>
+                      <td className={`py-2.5 px-3 font-mono text-right font-semibold ${p.cpuPercent >= 15 ? 'text-[#E16B6B]' : p.cpuPercent >= 5 ? 'text-[#E5A84B]' : 'text-slate-300'}`}>
                         {p.cpuPercent.toFixed(1)}%
                       </td>
-                      <td className={`py-2.5 px-3 font-mono text-right ${p.memoryMB >= 500 ? 'text-purple-300 font-semibold' : 'text-slate-300'}`}>
+                      <td className={`py-2.5 px-3 font-mono text-right ${p.memoryMB >= 500 ? 'text-[#AEBBC8] font-semibold' : 'text-slate-300'}`}>
                         {p.memoryMB >= 1024 ? `${(p.memoryMB / 1024).toFixed(2)} GB` : `${p.memoryMB.toFixed(0)} MB`}
                       </td>
                       <td className="py-2.5 px-5 text-right">
@@ -232,7 +232,7 @@ export const ProcessMonitor: React.FC = () => {
                             setAcknowledgedCritical(false);
                             setConfirmTarget(p);
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-rose-500/10 text-rose-300 border border-rose-500/25 hover:bg-rose-500/25 transition"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[#E16B6B]/10 text-[#F2A3A3] border border-[#E16B6B]/25 hover:bg-[#E16B6B]/25 transition"
                         >
                           <XCircle className="w-3 h-3" />
                           End Task
@@ -252,8 +252,8 @@ export const ProcessMonitor: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="ga-card max-w-md w-full space-y-4 animate-fade-in-up">
             <div className="flex items-start gap-3">
-              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${confirmTarget.isCritical ? 'bg-amber-500/20 border border-amber-500/40' : 'bg-rose-500/15 border border-rose-500/35'}`}>
-                <AlertTriangle className={`w-5 h-5 ${confirmTarget.isCritical ? 'text-amber-300' : 'text-rose-400'}`} />
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${confirmTarget.isCritical ? 'bg-[#E5A84B]/20 border border-[#E5A84B]/40' : 'bg-[#E16B6B]/15 border border-[#E16B6B]/35'}`}>
+                <AlertTriangle className={`w-5 h-5 ${confirmTarget.isCritical ? 'text-[#E5A84B]' : 'text-[#E16B6B]'}`} />
               </div>
               <div>
                 <h3 className="font-display-gaming text-xl font-bold text-white">
@@ -266,7 +266,7 @@ export const ProcessMonitor: React.FC = () => {
             </div>
 
             {confirmTarget.isCritical ? (
-              <div className="rounded-xl bg-amber-500/10 border border-amber-500/35 p-3.5 text-xs text-amber-200 space-y-2.5">
+              <div className="rounded-xl bg-[#E5A84B]/10 border border-[#E5A84B]/35 p-3.5 text-xs text-[#F2CE96] space-y-2.5">
                 <p className="font-semibold">Warning: Critical System Process</p>
                 <p className="leading-relaxed">{confirmTarget.criticalReason}</p>
                 <label className="flex items-start gap-2 cursor-pointer pt-1">
@@ -274,7 +274,7 @@ export const ProcessMonitor: React.FC = () => {
                     type="checkbox"
                     checked={acknowledgedCritical}
                     onChange={(e) => setAcknowledgedCritical(e.target.checked)}
-                    className="mt-0.5 accent-amber-500"
+                    className="mt-0.5 accent-[#D6A84F]"
                   />
                   <span>I understand this may crash Windows or GameAssist and still want to proceed.</span>
                 </label>

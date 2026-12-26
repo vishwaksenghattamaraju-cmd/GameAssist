@@ -25,33 +25,33 @@ export const TopBar: React.FC = () => {
   const ramPct = metrics?.memory.percent;
 
   return (
-    <header className="h-[68px] shrink-0 px-6 border-b border-white/10 bg-obsidian-950/55 backdrop-blur-xl flex items-center justify-between gap-4">
+    <header className="h-[68px] shrink-0 px-6 border-b border-[#34404D]/80 bg-[#0D141D]/80 backdrop-blur-xl flex items-center justify-between gap-4">
       <div className="min-w-0">
-        <h2 className="font-display-gaming text-2xl font-bold text-white leading-tight truncate">
+        <h2 className="font-display-gaming text-2xl font-bold text-[#F2F4F7] leading-tight truncate">
           {meta.title}
         </h2>
-        <p className="text-xs text-slate-400 truncate">{meta.subtitle}</p>
+        <p className="text-xs text-[#9BA8B5] truncate">{meta.subtitle}</p>
       </div>
 
       <div className="flex items-center gap-3 shrink-0">
         {/* Live quick telemetry pills */}
         {backendStatus === 'online' && metrics && (
           <div className="hidden lg:flex items-center gap-2">
-            <div className="px-3 py-1.5 rounded-xl bg-obsidian-800/90 border border-obsidian-700/80 text-xs font-mono flex items-center gap-2">
-              <span className="text-slate-400">CPU</span>
-              <span className={cpuVal != null && cpuVal >= 85 ? 'text-rose-400 font-semibold' : 'text-accent-soft font-semibold'}>
+            <div className="px-3 py-1.5 rounded-xl bg-[#141E29] border border-[#34404D] text-xs font-mono flex items-center gap-2">
+              <span className="text-[#9BA8B5]">CPU</span>
+              <span className={cpuVal != null && cpuVal >= 85 ? 'text-[#E16B6B] font-semibold' : 'text-accent font-semibold'}>
                 {cpuVal != null ? `${cpuVal.toFixed(0)}%` : 'N/A'}
               </span>
             </div>
-            <div className="px-3 py-1.5 rounded-xl bg-obsidian-800/90 border border-obsidian-700/80 text-xs font-mono flex items-center gap-2">
-              <span className="text-slate-400">GPU</span>
-              <span className={gpuVal != null && gpuVal >= 90 ? 'text-amber-300 font-semibold' : 'text-sky-300 font-semibold'}>
+            <div className="px-3 py-1.5 rounded-xl bg-[#141E29] border border-[#34404D] text-xs font-mono flex items-center gap-2">
+              <span className="text-[#9BA8B5]">GPU</span>
+              <span className={gpuVal != null && gpuVal >= 90 ? 'text-[#E5A84B] font-semibold' : 'text-[#AEBBC8] font-semibold'}>
                 {gpuVal != null ? `${gpuVal.toFixed(0)}%` : 'N/A'}
               </span>
             </div>
-            <div className="px-3 py-1.5 rounded-xl bg-obsidian-800/90 border border-obsidian-700/80 text-xs font-mono flex items-center gap-2">
-              <span className="text-slate-400">RAM</span>
-              <span className={ramPct != null && ramPct >= 85 ? 'text-rose-400 font-semibold' : 'text-purple-300 font-semibold'}>
+            <div className="px-3 py-1.5 rounded-xl bg-[#141E29] border border-[#34404D] text-xs font-mono flex items-center gap-2">
+              <span className="text-[#9BA8B5]">RAM</span>
+              <span className={ramPct != null && ramPct >= 85 ? 'text-[#E16B6B] font-semibold' : 'text-[#D2DCE6] font-semibold'}>
                 {ramPct != null ? `${ramPct.toFixed(0)}%` : 'N/A'}
               </span>
             </div>
@@ -60,12 +60,12 @@ export const TopBar: React.FC = () => {
 
         {/* Status badge */}
         {backendStatus === 'online' ? (
-          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-medium text-emerald-300">
+          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#39B98A]/10 border border-[#39B98A]/35 text-[11px] font-medium text-[#39B98A]">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>{isDesktop ? hardware?.hostname || 'Connected' : 'Web Mode'}</span>
           </div>
         ) : backendStatus === 'error' ? (
-          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-[11px] font-medium text-rose-300">
+          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#E16B6B]/15 border border-[#E16B6B]/40 text-[11px] font-medium text-[#E16B6B]">
             <AlertTriangle className="w-3.5 h-3.5" />
             <span>Offline</span>
           </div>
@@ -77,9 +77,9 @@ export const TopBar: React.FC = () => {
           onClick={() => refreshHardware()}
           disabled={loadingHardware}
           title="Re-scan system hardware"
-          className="p-2 rounded-xl bg-obsidian-800 border border-obsidian-700 text-slate-300 hover:text-accent-soft hover:border-accent/40 transition disabled:opacity-40"
+          className="p-2 rounded-xl bg-[#1B2734] border border-[#34404D] text-[#AEBBC8] hover:text-accent hover:border-accent/50 transition disabled:opacity-40"
         >
-          <RefreshCw className={`w-4 h-4 ${loadingHardware ? 'animate-spin text-accent-soft' : ''}`} />
+          <RefreshCw className={`w-4 h-4 ${loadingHardware ? 'animate-spin text-accent' : ''}`} />
         </button>
       </div>
     </header>

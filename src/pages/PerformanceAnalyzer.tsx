@@ -42,13 +42,13 @@ export const PerformanceAnalyzer: React.FC = () => {
   }
 
   if (error) {
-    return <div className="ga-card border-rose-500/40 text-sm text-rose-300">Analysis failed: {error}</div>;
+    return <div className="ga-card border-[#E16B6B]/40 text-sm text-[#F2A3A3]">Analysis failed: {error}</div>;
   }
 
   if (!analysis) return null;
 
   const scoreColor =
-    analysis.score >= 82 ? '#10b981' : analysis.score >= 62 ? '#f59e0b' : '#f43f5e';
+    analysis.score >= 82 ? '#39B98A' : analysis.score >= 62 ? '#E5A84B' : '#E16B6B';
 
   return (
     <div className="space-y-5 animate-fade-in-up">
@@ -72,7 +72,7 @@ export const PerformanceAnalyzer: React.FC = () => {
           </div>
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
-              <Gauge className="w-4 h-4 text-accent-soft" />
+              <Gauge className="w-4 h-4 text-accent" />
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Gaming Readiness Assessment
               </span>
@@ -90,11 +90,11 @@ export const PerformanceAnalyzer: React.FC = () => {
 
       {/* Tabs: Findings vs Safe Optimizations */}
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="inline-flex rounded-xl bg-obsidian-900 border border-obsidian-700 p-1">
+        <div className="inline-flex rounded-xl bg-obsidian-900 border border-[#34404D] p-1">
           <button
             onClick={() => setTab('findings')}
             className={`px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
-              tab === 'findings' ? 'bg-accent/20 text-accent-soft' : 'text-slate-400 hover:text-slate-200'
+              tab === 'findings' ? 'bg-accent/20 text-accent' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
@@ -103,7 +103,7 @@ export const PerformanceAnalyzer: React.FC = () => {
           <button
             onClick={() => setTab('optimizations')}
             className={`px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
-              tab === 'optimizations' ? 'bg-accent/20 text-accent-soft' : 'text-slate-400 hover:text-slate-200'
+              tab === 'optimizations' ? 'bg-accent/20 text-accent' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Wrench className="w-3.5 h-3.5" />
@@ -111,7 +111,7 @@ export const PerformanceAnalyzer: React.FC = () => {
           </button>
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] text-emerald-300/90">
+        <div className="flex items-center gap-2 text-[11px] text-[#39B98A]/90">
           <ShieldCheck className="w-4 h-4" />
           <span>Read-only safe advice · No overclocking or registry tweaks</span>
         </div>
@@ -120,7 +120,7 @@ export const PerformanceAnalyzer: React.FC = () => {
       {tab === 'findings' ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {analysis.findings.length === 0 ? (
-            <div className="ga-card lg:col-span-2 flex items-center gap-3 text-emerald-300">
+            <div className="ga-card lg:col-span-2 flex items-center gap-3 text-[#39B98A]">
               <CheckCircle2 className="w-5 h-5" />
               <span className="text-sm">No significant performance limitations detected right now!</span>
             </div>
@@ -128,16 +128,16 @@ export const PerformanceAnalyzer: React.FC = () => {
             analysis.findings.map((f) => {
               const style =
                 f.severity === 'critical'
-                  ? 'border-rose-500/40 bg-rose-500/5'
+                  ? 'border-[#E16B6B]/40 bg-[#E16B6B]/5'
                   : f.severity === 'warning'
-                  ? 'border-amber-500/40 bg-amber-500/5'
-                  : 'border-obsidian-700/70 bg-obsidian-850/90';
+                  ? 'border-[#E5A84B]/40 bg-[#E5A84B]/5'
+                  : 'border-[#34404D]/70 bg-obsidian-850/90';
               const badge =
                 f.severity === 'critical'
-                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/35'
+                  ? 'bg-[#E16B6B]/20 text-[#F2A3A3] border-[#E16B6B]/35'
                   : f.severity === 'warning'
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/35'
-                  : 'bg-sky-500/15 text-sky-300 border-sky-500/30';
+                  ? 'bg-[#E5A84B]/20 text-[#E5A84B] border-[#E5A84B]/35'
+                  : 'bg-[#AEBBC8]/15 text-[#D2DCE6] border-[#AEBBC8]/30';
               const Icon = f.severity === 'info' ? Info : AlertTriangle;
               return (
                 <div key={f.id} className={`ga-card space-y-2.5 ${style}`}>
@@ -148,7 +148,7 @@ export const PerformanceAnalyzer: React.FC = () => {
                     </div>
                     <span className={`ga-badge border shrink-0 ${badge}`}>{f.category}</span>
                   </div>
-                  <p className="text-xs font-mono text-accent-soft">{f.metric}</p>
+                  <p className="text-xs font-mono text-accent">{f.metric}</p>
                   <p className="text-xs text-slate-300 leading-relaxed">{f.detail}</p>
                 </div>
               );
@@ -160,10 +160,10 @@ export const PerformanceAnalyzer: React.FC = () => {
           {analysis.recommendations.map((r) => {
             const pBadge =
               r.priority === 'high'
-                ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                ? 'bg-[#E16B6B]/15 text-[#F2A3A3] border-[#E16B6B]/35'
                 : r.priority === 'medium'
-                ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
-                : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+                ? 'bg-[#E5A84B]/15 text-[#E5A84B] border-[#E5A84B]/35'
+                : 'bg-[#39B98A]/15 text-[#39B98A] border-[#39B98A]/30';
             return (
               <div key={r.id} className="ga-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1.5 min-w-0">
@@ -173,7 +173,7 @@ export const PerformanceAnalyzer: React.FC = () => {
                   </div>
                   <h4 className="text-sm font-semibold text-white">{r.title}</h4>
                   <p className="text-xs text-slate-300 leading-relaxed">{r.detail}</p>
-                  <p className="text-[11px] text-accent-soft">Expected benefit: {r.impact}</p>
+                  <p className="text-[11px] text-accent">Expected benefit: {r.impact}</p>
                 </div>
                 {r.category === 'Background Load' && (
                   <button onClick={() => setPage('processes')} className="ga-btn-secondary text-xs shrink-0">

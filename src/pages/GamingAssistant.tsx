@@ -44,7 +44,7 @@ function renderSimpleMarkdown(text: string): React.ReactNode {
         }
         if (part.startsWith('`') && part.endsWith('`')) {
           return (
-            <code key={pIdx} className="px-1.5 py-0.5 rounded bg-obsidian-950 text-accent-soft font-mono text-[11px]">
+            <code key={pIdx} className="px-1.5 py-0.5 rounded bg-obsidian-950 text-accent font-mono text-[11px]">
               {part.slice(1, -1)}
             </code>
           );
@@ -65,7 +65,7 @@ function renderSimpleMarkdown(text: string): React.ReactNode {
       elements.push(
         <pre
           key={`code-${idx}`}
-          className="my-2 p-3 rounded-xl bg-obsidian-950 border border-obsidian-700/70 font-mono text-[11px] text-slate-200 overflow-x-auto whitespace-pre-wrap"
+          className="my-2 p-3 rounded-xl bg-obsidian-950 border border-[#34404D]/70 font-mono text-[11px] text-slate-200 overflow-x-auto whitespace-pre-wrap"
         >
           {code}
         </pre>
@@ -135,38 +135,38 @@ export const GamingAssistant: React.FC = () => {
   }
 
   return (
-    <div className="flex flex-col h-[calc(100vh-116px)] gap-4 animate-fade-in-up">
+    <div className="flex flex-col flex-1 min-h-0 gap-4 animate-fade-in-up">
       {/* Mode Banner */}
       <div className="ga-card py-2.5 px-4 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {!isDesktop ? (
             webAiConfigured ? (
               <>
-                <Wifi className="w-4 h-4 text-sky-400" />
+                <Wifi className="w-4 h-4 text-[#AEBBC8]" />
                 <span className="text-slate-200">
-                  Mode: <strong className="text-sky-300">Cloud AI via GameAssist API</strong> · Keys stay securely on the server
+                  Mode: <strong className="text-[#D2DCE6]">Cloud AI via GameAssist API</strong> · Keys stay securely on the server
                 </span>
               </>
             ) : (
               <>
-                <WifiOff className="w-4 h-4 text-emerald-400" />
+                <WifiOff className="w-4 h-4 text-[#39B98A]" />
                 <span className="text-slate-200">
-                  Mode: <strong className="text-emerald-300">Rule-Based Web Assistant</strong> · Uses your entered specs (set server AI key on Render for LLM chat)
+                  Mode: <strong className="text-[#39B98A]">Rule-Based Web Assistant</strong> · Uses your entered specs (set server AI key on Render for LLM chat)
                 </span>
               </>
             )
           ) : settings.externalAI.enabled && settings.externalAI.apiKey ? (
             <>
-              <Wifi className="w-4 h-4 text-sky-400" />
+              <Wifi className="w-4 h-4 text-[#AEBBC8]" />
               <span className="text-slate-200">
-                Mode: <strong className="text-sky-300">External AI ({settings.externalAI.model})</strong> · Requires internet & API key
+                Mode: <strong className="text-[#D2DCE6]">External AI ({settings.externalAI.model})</strong> · Requires internet & API key
               </span>
             </>
           ) : (
             <>
-              <WifiOff className="w-4 h-4 text-emerald-400" />
+              <WifiOff className="w-4 h-4 text-[#39B98A]" />
               <span className="text-slate-200">
-                Mode: <strong className="text-emerald-300">Local Offline Analyzer</strong> · Uses live system telemetry (no API key required)
+                Mode: <strong className="text-[#39B98A]">Local Offline Analyzer</strong> · Uses live system telemetry (no API key required)
               </span>
             </>
           )}
@@ -175,8 +175,8 @@ export const GamingAssistant: React.FC = () => {
               onClick={() => setShowSpecForm((v) => !v)}
               className={`ml-1 text-[11px] px-2 py-0.5 rounded-lg border transition ${
                 webSpec
-                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
-                  : 'bg-amber-500/10 text-amber-300 border-amber-500/30 hover:bg-amber-500/20'
+                  ? 'bg-[#39B98A]/10 text-[#39B98A] border-[#39B98A]/30 hover:bg-[#39B98A]/20'
+                  : 'bg-[#E5A84B]/10 text-[#E5A84B] border-[#E5A84B]/30 hover:bg-[#E5A84B]/20'
               }`}
             >
               {webSpec
@@ -187,7 +187,7 @@ export const GamingAssistant: React.FC = () => {
             </button>
           )}
         </div>
-        <button onClick={() => setPage('settings')} className="text-xs text-accent-soft hover:underline">
+        <button onClick={() => setPage('settings')} className="text-xs text-accent hover:underline">
           Configure AI Provider
         </button>
       </div>
@@ -211,7 +211,7 @@ export const GamingAssistant: React.FC = () => {
       )}
 
       {/* Chat Transcript */}
-      <div className="ga-card flex-1 overflow-y-auto space-y-4 p-5">
+      <div className="ga-card flex-1 min-h-0 overflow-y-auto space-y-4 p-5">
         {messages.map((m) => (
           <div
             key={m.id}
@@ -219,18 +219,18 @@ export const GamingAssistant: React.FC = () => {
           >
             {m.role === 'assistant' && (
               <div className="w-8 h-8 rounded-xl bg-accent/15 border border-accent/35 flex items-center justify-center shrink-0 mt-0.5">
-                <Bot className="w-4 h-4 text-accent-soft" />
+                <Bot className="w-4 h-4 text-accent" />
               </div>
             )}
             <div
               className={`max-w-[82%] rounded-2xl px-4 py-3 border space-y-1 ${
                 m.role === 'user'
                   ? 'bg-accent/15 border-accent/35 text-slate-100'
-                  : 'bg-obsidian-900/90 border-obsidian-700/70'
+                  : 'bg-obsidian-900/90 border-[#34404D]/70'
               }`}
             >
               {m.warning && (
-                <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1 mb-2">
+                <p className="text-[11px] text-[#E5A84B] bg-[#E5A84B]/10 border border-[#E5A84B]/25 rounded-lg px-2.5 py-1 mb-2">
                   {m.warning}
                 </p>
               )}
@@ -241,7 +241,7 @@ export const GamingAssistant: React.FC = () => {
               )}
             </div>
             {m.role === 'user' && (
-              <div className="w-8 h-8 rounded-xl bg-obsidian-750 border border-obsidian-600 flex items-center justify-center shrink-0 mt-0.5">
+              <div className="w-8 h-8 rounded-xl bg-obsidian-750 border border-[#465463] flex items-center justify-center shrink-0 mt-0.5">
                 <User className="w-4 h-4 text-slate-300" />
               </div>
             )}
@@ -249,7 +249,7 @@ export const GamingAssistant: React.FC = () => {
         ))}
         {thinking && (
           <div className="flex items-center gap-2 text-xs text-slate-400 pl-11">
-            <Sparkles className="w-3.5 h-3.5 text-accent-soft animate-spin" />
+            <Sparkles className="w-3.5 h-3.5 text-accent animate-spin" />
             Reading live PC telemetry and analyzing...
           </div>
         )}
@@ -263,7 +263,7 @@ export const GamingAssistant: React.FC = () => {
             key={q}
             onClick={() => sendQuestion(q)}
             disabled={thinking}
-            className="text-[11px] px-3 py-1.5 rounded-xl bg-obsidian-850 border border-obsidian-700/80 text-slate-300 hover:border-accent/45 hover:text-accent-soft transition disabled:opacity-40"
+            className="text-[11px] px-3 py-1.5 rounded-xl bg-obsidian-850 border border-[#34404D]/80 text-slate-300 hover:border-accent/45 hover:text-accent transition disabled:opacity-40"
           >
             {q}
           </button>

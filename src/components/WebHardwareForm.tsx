@@ -57,20 +57,20 @@ export const WebHardwareForm: React.FC<WebHardwareFormProps> = ({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
-            <Cpu className="w-4 h-4 text-accent-soft" />
+            <Cpu className="w-4 h-4 text-accent" />
             Your PC Specifications (User-Provided)
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
             Browsers cannot directly read full Windows hardware. Enter your specs once to unlock compatibility checks, safe recommendations, and assistant answers.
           </p>
         </div>
-        <span className="ga-badge bg-sky-500/15 text-sky-300 border border-sky-500/30">Web Mode</span>
+        <span className="ga-badge bg-[#AEBBC8]/15 text-[#AEBBC8] border border-[#34404D]">Web Mode</span>
       </div>
 
       {/* Transparent browser-detected hints (only what browser genuinely exposes) */}
       {(hints.logicalThreads || hints.approxRamGB || hints.gpuRendererHint) && (
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300 bg-obsidian-950/60 border border-white/10 rounded-xl px-3.5 py-2">
-          <Monitor className="w-3.5 h-3.5 text-accent-soft shrink-0" />
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300 bg-obsidian-950/60 border border-[#34404D]/80 rounded-xl px-3.5 py-2">
+          <Monitor className="w-3.5 h-3.5 text-accent shrink-0" />
           <span className="text-slate-400">Browser-reported hints (please verify):</span>
           {hints.gpuRendererHint && (
             <span className="font-mono text-slate-200">{hints.gpuRendererHint}</span>
@@ -85,7 +85,7 @@ export const WebHardwareForm: React.FC<WebHardwareFormProps> = ({
       )}
 
       {error && (
-        <div className="text-xs text-rose-200 bg-rose-500/15 border border-rose-500/40 rounded-xl px-3.5 py-2">
+        <div className="text-xs text-[#F4B4B4] bg-[#E16B6B]/15 border border-[#E16B6B]/45 rounded-xl px-3.5 py-2">
           {error}
         </div>
       )}

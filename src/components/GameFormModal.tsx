@@ -82,14 +82,14 @@ export const GameFormModal: React.FC<GameFormModalProps> = ({ initial, onClose, 
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-xl rounded-2xl bg-obsidian-850 border border-obsidian-600/80 shadow-panel overflow-hidden animate-fade-in-up">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-obsidian-700/70">
+      <div className="w-full max-w-xl rounded-2xl bg-obsidian-850 border border-[#465463]/80 shadow-panel overflow-hidden animate-fade-in-up">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#34404D]/70">
           <div className="flex items-center gap-3">
             {iconDataUrl ? (
               <img src={iconDataUrl} alt="" className="w-8 h-8 rounded-lg object-contain bg-obsidian-900 p-0.5" />
             ) : (
               <div className="w-8 h-8 rounded-lg bg-accent/15 border border-accent/30 flex items-center justify-center">
-                <Gamepad2 className="w-4 h-4 text-accent-soft" />
+                <Gamepad2 className="w-4 h-4 text-accent" />
               </div>
             )}
             <h3 className="font-display-gaming text-xl font-bold text-white">
@@ -103,7 +103,7 @@ export const GameFormModal: React.FC<GameFormModalProps> = ({ initial, onClose, 
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
           {error && (
-            <div className="text-xs text-rose-200 bg-rose-500/15 border border-rose-500/40 rounded-xl px-3.5 py-2.5">
+            <div className="text-xs text-[#F4B4B4] bg-[#E16B6B]/15 border border-[#E16B6B]/45 rounded-xl px-3.5 py-2.5">
               {error}
             </div>
           )}
@@ -145,8 +145,8 @@ export const GameFormModal: React.FC<GameFormModalProps> = ({ initial, onClose, 
             />
           </div>
 
-          <div className="border-t border-obsidian-700/60 pt-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-accent-soft mb-3">
+          <div className="border-t border-[#34404D]/60 pt-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-accent mb-3">
               Monitoring & Performance Profile
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

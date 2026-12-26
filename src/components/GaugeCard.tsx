@@ -34,18 +34,18 @@ export const GaugeCard: React.FC<GaugeCardProps> = ({
   return (
     <div className="ga-card-hover flex flex-col justify-between relative overflow-hidden">
       <div
-        className="absolute -top-12 -right-12 w-32 h-32 rounded-full blur-3xl opacity-15 pointer-events-none"
+        className="absolute -top-12 -right-12 w-28 h-28 rounded-full blur-3xl opacity-[0.07] pointer-events-none"
         style={{ backgroundColor: color }}
       />
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{title}</p>
-          <p className="text-xs text-slate-500 truncate mt-0.5" title={subtitle}>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#9BA8B5]">{title}</p>
+          <p className="text-xs text-[#7B8A99] truncate mt-0.5" title={subtitle}>
             {subtitle}
           </p>
         </div>
         {source && (
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-obsidian-750/90 text-slate-400 border border-obsidian-600/60 shrink-0">
+          <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-[#1B2734] text-[#AEBBC8] border border-[#34404D] shrink-0">
             {source}
           </span>
         )}
@@ -60,7 +60,7 @@ export const GaugeCard: React.FC<GaugeCardProps> = ({
                 cy="70"
                 r={radius}
                 fill="none"
-                stroke="rgba(148,163,184,0.14)"
+                stroke="rgba(174,187,200,0.16)"
                 strokeWidth="11"
                 strokeLinecap="round"
                 strokeDasharray={`${arcLength} ${circumference}`}
@@ -78,17 +78,17 @@ export const GaugeCard: React.FC<GaugeCardProps> = ({
                   strokeDashoffset={dashOffset}
                   style={{
                     transition: 'stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1)',
-                    filter: `drop-shadow(0 0 8px ${color}66)`,
+                    filter: `drop-shadow(0 0 4px ${color}40)`,
                   }}
                 />
               )}
             </g>
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center pt-2">
-            <span className="font-display-gaming text-3xl font-bold text-white leading-none">
+            <span className="font-display-gaming text-[26px] font-bold text-[#F2F4F7] leading-none">
               {valueText}
             </span>
-            <span className="text-[10px] uppercase tracking-widest text-slate-400 mt-1">
+            <span className="text-[10px] uppercase tracking-widest text-[#9BA8B5] mt-1">
               {percent != null ? 'Utilization' : 'Unavailable'}
             </span>
           </div>
@@ -96,14 +96,14 @@ export const GaugeCard: React.FC<GaugeCardProps> = ({
       </div>
 
       {unavailableReason ? (
-        <div className="flex items-start gap-1.5 text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
+        <div className="flex items-start gap-1.5 text-[11px] text-[#E5A84B] bg-[#E5A84B]/10 border border-[#E5A84B]/30 rounded-lg px-2.5 py-1.5">
           <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
           <span className="line-clamp-2">{unavailableReason}</span>
         </div>
       ) : (
-        <div className="flex items-center justify-between text-xs text-slate-400 pt-2 border-t border-obsidian-700/60">
+        <div className="flex items-center justify-between text-xs text-[#9BA8B5] pt-2 border-t border-[#34404D]/70">
           <span className="font-mono truncate">{footerLeft || '—'}</span>
-          <span className="font-mono text-slate-200 shrink-0 ml-2">{footerRight || ''}</span>
+          <span className="font-mono text-[#F2F4F7] shrink-0 ml-2">{footerRight || ''}</span>
         </div>
       )}
     </div>

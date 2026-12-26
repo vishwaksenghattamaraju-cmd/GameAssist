@@ -5,13 +5,32 @@ export default {
     extend: {
       colors: {
         obsidian: {
-          950: '#07090e',
-          900: '#0b0e16',
-          850: '#10141f',
-          800: '#151a28',
-          750: '#1b2234',
-          700: '#232c42',
-          600: '#313d59',
+          950: '#080D13', // Main background
+          900: '#0D141D', // Sidebar & deep chrome
+          850: '#141E29', // Primary card surface
+          800: '#141E29', // Card surface alias
+          750: '#1B2734', // Elevated surface
+          700: '#34404D', // Primary hairline border
+          600: '#465463', // Emphasized metallic border
+        },
+        gold: {
+          DEFAULT: '#D6A84F',
+          soft: '#E4BF74',
+          deep: '#A87E32',
+        },
+        silver: {
+          DEFAULT: '#AEBBC8',
+          bright: '#D2DCE6',
+          muted: '#7B8A99',
+        },
+        ink: {
+          primary: '#F2F4F7',
+          secondary: '#9BA8B5',
+        },
+        status: {
+          success: '#39B98A',
+          warning: '#E5A84B',
+          error: '#E16B6B',
         },
         accent: {
           DEFAULT: 'rgb(var(--accent-rgb) / <alpha-value>)',
@@ -25,13 +44,13 @@ export default {
         mono: ['JetBrains Mono', 'Cascadia Code', 'Consolas', 'monospace'],
       },
       boxShadow: {
-        glow: '0 0 24px rgb(var(--accent-rgb) / 0.18)',
-        'glow-strong': '0 0 36px rgb(var(--accent-rgb) / 0.28)',
-        panel: '0 12px 32px rgba(0, 0, 0, 0.35)',
+        glow: '0 0 18px rgb(var(--accent-rgb) / 0.14)',
+        'glow-strong': '0 0 26px rgb(var(--accent-rgb) / 0.22)',
+        panel: '0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.04)',
       },
       keyframes: {
         pulseSlow: {
-          '0%, 100%': { opacity: '0.75' },
+          '0%, 100%': { opacity: '0.78' },
           '50%': { opacity: '1' },
         },
         fadeInUp: {

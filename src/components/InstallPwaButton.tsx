@@ -74,7 +74,7 @@ export const InstallPwaButton: React.FC<{ variant?: 'topbar' | 'card' }> = ({ va
     <button
       onClick={install}
       title="Install GameAssist as a standalone Chrome desktop app"
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent/15 border border-accent/40 text-accent-soft text-xs font-semibold hover:bg-accent/25 hover:shadow-glow transition shrink-0"
+      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent/15 border border-accent/45 text-accent text-xs font-semibold hover:bg-accent/25 hover:shadow-glow transition shrink-0"
     >
       <Download className="w-3.5 h-3.5" />
       <span>Install App</span>

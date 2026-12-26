@@ -19,7 +19,7 @@ function createWindow() {
     height: 860,
     minWidth: 1024,
     minHeight: 680,
-    backgroundColor: '#07090e',
+    backgroundColor: '#080D13',
     title: 'GameAssist – Smart Gaming Assistant',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,

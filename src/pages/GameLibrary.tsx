@@ -24,7 +24,7 @@ export const GameLibrary: React.FC = () => {
   if (!isDesktop) {
     return (
       <div className="ga-card max-w-2xl space-y-3 animate-fade-in-up">
-        <div className="flex items-center gap-2 text-sky-300 font-display-gaming text-xl font-bold">
+        <div className="flex items-center gap-2 text-[#D2DCE6] font-display-gaming text-xl font-bold">
           <Gamepad2 className="w-5 h-5" />
           Local Game Library Requires Windows Desktop App
         </div>
@@ -103,7 +103,7 @@ export const GameLibrary: React.FC = () => {
       {library.length === 0 ? (
         <div className="ga-card py-16 text-center flex flex-col items-center justify-center gap-3">
           <div className="w-16 h-16 rounded-2xl bg-accent/15 border border-accent/30 flex items-center justify-center">
-            <Gamepad2 className="w-8 h-8 text-accent-soft" />
+            <Gamepad2 className="w-8 h-8 text-accent" />
           </div>
           <h3 className="font-display-gaming text-2xl font-bold text-white">Your Game Library is Empty</h3>
           <p className="text-sm text-slate-400 max-w-md">
@@ -131,11 +131,11 @@ export const GameLibrary: React.FC = () => {
                   <img
                     src={game.iconDataUrl}
                     alt=""
-                    className="w-14 h-14 rounded-xl object-contain bg-obsidian-950 p-1.5 border border-obsidian-700 shrink-0"
+                    className="w-14 h-14 rounded-xl object-contain bg-obsidian-950 p-1.5 border border-[#34404D] shrink-0"
                   />
                 ) : (
                   <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-accent/20 to-obsidian-900 border border-accent/30 flex items-center justify-center shrink-0">
-                    <Gamepad2 className="w-7 h-7 text-accent-soft" />
+                    <Gamepad2 className="w-7 h-7 text-accent" />
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
@@ -150,27 +150,27 @@ export const GameLibrary: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-[11px]">
-                <div className="rounded-lg bg-obsidian-900/75 border border-obsidian-700/60 p-2 text-center">
+                <div className="rounded-lg bg-obsidian-900/75 border border-[#34404D]/60 p-2 text-center">
                   <span className="text-slate-500 block">Preset</span>
                   <span className="text-slate-100 font-semibold">{game.profile.preset}</span>
                 </div>
-                <div className="rounded-lg bg-obsidian-900/75 border border-obsidian-700/60 p-2 text-center">
+                <div className="rounded-lg bg-obsidian-900/75 border border-[#34404D]/60 p-2 text-center">
                   <span className="text-slate-500 block">Target</span>
-                  <span className="text-accent-soft font-mono font-semibold">{game.profile.targetFps} FPS</span>
+                  <span className="text-accent font-mono font-semibold">{game.profile.targetFps} FPS</span>
                 </div>
-                <div className="rounded-lg bg-obsidian-900/75 border border-obsidian-700/60 p-2 text-center">
+                <div className="rounded-lg bg-obsidian-900/75 border border-[#34404D]/60 p-2 text-center">
                   <span className="text-slate-500 block">Res</span>
                   <span className="text-slate-100 font-mono">{game.profile.resolution.split('x')[1]}p</span>
                 </div>
               </div>
 
               {game.notes && (
-                <p className="text-xs text-slate-400 line-clamp-2 bg-obsidian-900/50 rounded-lg px-3 py-2 border border-obsidian-700/40">
+                <p className="text-xs text-slate-400 line-clamp-2 bg-obsidian-900/50 rounded-lg px-3 py-2 border border-[#34404D]/40">
                   {game.notes}
                 </p>
               )}
 
-              <div className="flex items-center justify-between pt-3 border-t border-obsidian-700/60 gap-2">
+              <div className="flex items-center justify-between pt-3 border-t border-[#34404D]/60 gap-2">
                 <span className="text-[11px] text-slate-500 truncate">
                   Played {game.launchCount}× · {formatRelativeTime(game.lastLaunchedAt)}
                 </span>
@@ -181,14 +181,14 @@ export const GameLibrary: React.FC = () => {
                       setModalOpen(true);
                     }}
                     title="Edit profile"
-                    className="p-2 rounded-xl bg-obsidian-800 border border-obsidian-700 text-slate-300 hover:text-white hover:border-accent/40 transition"
+                    className="p-2 rounded-xl bg-obsidian-800 border border-[#34404D] text-slate-300 hover:text-white hover:border-accent/40 transition"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => setConfirmDelete(game)}
                     title="Remove game"
-                    className="p-2 rounded-xl bg-obsidian-800 border border-obsidian-700 text-slate-300 hover:text-rose-300 hover:border-rose-500/40 transition"
+                    className="p-2 rounded-xl bg-obsidian-800 border border-[#34404D] text-slate-300 hover:text-[#F2A3A3] hover:border-[#E16B6B]/40 transition"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>

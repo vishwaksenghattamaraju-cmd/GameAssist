@@ -1,8 +1,9 @@
 /* GameAssist Progressive Web App Service Worker */
-const CACHE_NAME = 'gameassist-shell-v2';
+const CACHE_NAME = 'gameassist-shell-v4';
 const APP_SHELL = [
   '/',
   '/index.html',
+  '/favicon.svg',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',

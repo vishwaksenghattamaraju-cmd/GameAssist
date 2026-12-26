@@ -23,9 +23,9 @@ export const Settings: React.FC = () => {
   const [confirmReset, setConfirmReset] = useState(false);
 
   const themes: Array<{ id: ThemeId; name: string; swatch: string }> = [
-    { id: 'green', name: 'Neon Emerald', swatch: 'bg-emerald-500' },
-    { id: 'blue', name: 'Cyber Blue', swatch: 'bg-sky-400' },
-    { id: 'purple', name: 'Electric Purple', swatch: 'bg-purple-500' },
+    { id: 'green', name: 'Champagne Gold', swatch: 'bg-[#D6A84F]' },
+    { id: 'blue', name: 'Steel Silver', swatch: 'bg-[#AEBBC8]' },
+    { id: 'purple', name: 'Warm Bronze', swatch: 'bg-[#C88F5A]' },
   ];
 
   async function saveAiConfig() {
@@ -44,7 +44,7 @@ export const Settings: React.FC = () => {
       {/* Monitoring & Units */}
       <div className="ga-card space-y-4">
         <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
-          <Sliders className="w-4 h-4 text-accent-soft" />
+          <Sliders className="w-4 h-4 text-accent" />
           Monitoring & Display Units
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -90,7 +90,7 @@ export const Settings: React.FC = () => {
       {/* Accent Theme */}
       <div className="ga-card space-y-4">
         <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
-          <Palette className="w-4 h-4 text-accent-soft" />
+          <Palette className="w-4 h-4 text-accent" />
           Application Accent Theme
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -103,7 +103,7 @@ export const Settings: React.FC = () => {
                 className={`p-3.5 rounded-xl border flex items-center gap-3 transition ${
                   active
                     ? 'bg-obsidian-800 border-accent shadow-glow'
-                    : 'bg-obsidian-900 border-obsidian-700 hover:border-obsidian-500'
+                    : 'bg-obsidian-900 border-[#34404D] hover:border-obsidian-500'
                 }`}
               >
                 <span className={`w-5 h-5 rounded-full ${t.swatch} ring-2 ring-white/20`} />
@@ -112,48 +112,16 @@ export const Settings: React.FC = () => {
             );
           })}
         </div>
-
-        <div className="pt-3 border-t border-obsidian-700/60 space-y-3 text-xs">
-          <label className="flex items-center justify-between gap-4 p-3 rounded-xl bg-obsidian-900/60 border border-obsidian-700/60 cursor-pointer">
-            <div>
-              <p className="font-semibold text-slate-100">Animated Video Background</p>
-              <p className="text-[11px] text-slate-400">Loop the custom MP4 background behind the translucent interface.</p>
-            </div>
-            <input
-              type="checkbox"
-              checked={settings.videoBackground !== false}
-              onChange={(e) => updateSettings({ videoBackground: e.target.checked })}
-              className="w-4 h-4 accent-emerald-500"
-            />
-          </label>
-          {settings.videoBackground !== false && (
-            <div className="px-3 space-y-1.5">
-              <div className="flex justify-between text-[11px]">
-                <span className="text-slate-400">Background Dim Overlay</span>
-                <span className="font-mono text-slate-200">{settings.videoDimOpacity ?? 48}%</span>
-              </div>
-              <input
-                type="range"
-                min={10}
-                max={85}
-                step={2}
-                value={settings.videoDimOpacity ?? 48}
-                onChange={(e) => updateSettings({ videoDimOpacity: Number(e.target.value) })}
-                className="w-full accent-emerald-500 cursor-pointer"
-              />
-            </div>
-          )}
-        </div>
       </div>
 
       {/* Startup & Notifications */}
       <div className="ga-card space-y-4">
         <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
-          <Bell className="w-4 h-4 text-accent-soft" />
+          <Bell className="w-4 h-4 text-accent" />
           Startup & Notifications
         </h3>
         <div className="space-y-3 text-xs">
-          <label className="flex items-center justify-between gap-4 p-3 rounded-xl bg-obsidian-900/70 border border-obsidian-700/60 cursor-pointer">
+          <label className="flex items-center justify-between gap-4 p-3 rounded-xl bg-obsidian-900/70 border border-[#34404D]/60 cursor-pointer">
             <div>
               <p className="font-semibold text-slate-100">Launch GameAssist on Windows Startup</p>
               <p className="text-[11px] text-slate-400">Applies automatically in the packaged Windows desktop build.</p>
@@ -162,10 +130,10 @@ export const Settings: React.FC = () => {
               type="checkbox"
               checked={settings.launchAtStartup}
               onChange={(e) => updateSettings({ launchAtStartup: e.target.checked })}
-              className="w-4 h-4 accent-emerald-500"
+              className="w-4 h-4 accent-[#D6A84F]"
             />
           </label>
-          <label className="flex items-center justify-between gap-4 p-3 rounded-xl bg-obsidian-900/70 border border-obsidian-700/60 cursor-pointer">
+          <label className="flex items-center justify-between gap-4 p-3 rounded-xl bg-obsidian-900/70 border border-[#34404D]/60 cursor-pointer">
             <div>
               <p className="font-semibold text-slate-100">Desktop Performance Alerts</p>
               <p className="text-[11px] text-slate-400">Notify gently when system RAM exceeds 92%.</p>
@@ -174,10 +142,10 @@ export const Settings: React.FC = () => {
               type="checkbox"
               checked={settings.notifications}
               onChange={(e) => updateSettings({ notifications: e.target.checked })}
-              className="w-4 h-4 accent-emerald-500"
+              className="w-4 h-4 accent-[#D6A84F]"
             />
           </label>
-          <label className="flex items-center justify-between gap-4 p-3 rounded-xl bg-obsidian-900/70 border border-obsidian-700/60 cursor-pointer">
+          <label className="flex items-center justify-between gap-4 p-3 rounded-xl bg-obsidian-900/70 border border-[#34404D]/60 cursor-pointer">
             <div>
               <p className="font-semibold text-slate-100">Persist Monitoring History Locally</p>
               <p className="text-[11px] text-slate-400">Keep recent performance trends across app restarts (stored locally only).</p>
@@ -186,7 +154,7 @@ export const Settings: React.FC = () => {
               type="checkbox"
               checked={settings.saveHistory}
               onChange={(e) => updateSettings({ saveHistory: e.target.checked })}
-              className="w-4 h-4 accent-emerald-500"
+              className="w-4 h-4 accent-[#D6A84F]"
             />
           </label>
         </div>
@@ -196,18 +164,18 @@ export const Settings: React.FC = () => {
       {!isElectron ? (
         <div className="ga-card space-y-2">
           <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
-            <Bot className="w-4 h-4 text-sky-400" />
+            <Bot className="w-4 h-4 text-[#AEBBC8]" />
             AI Assistant Security (Web Mode)
           </h3>
           <p className="text-xs text-slate-400 leading-relaxed">
-            In Web Mode, AI requests are routed securely through the GameAssist FastAPI backend. API keys are never entered in or exposed to the browser — configure <code className="font-mono text-accent-soft">GAMEASSIST_AI_*</code> variables on your Render service.
+            In Web Mode, AI requests are routed securely through the GameAssist FastAPI backend. API keys are never entered in or exposed to the browser — configure <code className="font-mono text-accent">GAMEASSIST_AI_*</code> variables on your Render service.
           </p>
         </div>
       ) : (
       <div className="ga-card space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
-            <Bot className="w-4 h-4 text-sky-400" />
+            <Bot className="w-4 h-4 text-[#AEBBC8]" />
             Optional External AI API
           </h3>
           <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
@@ -217,7 +185,7 @@ export const Settings: React.FC = () => {
               onChange={(e) =>
                 updateSettings({ externalAI: { ...settings.externalAI, enabled: e.target.checked } })
               }
-              className="accent-sky-400"
+              className="accent-[#D6A84F]"
             />
             Enable
           </label>
@@ -256,7 +224,7 @@ export const Settings: React.FC = () => {
       {/* Data Storage & Reset */}
       <div className="ga-card space-y-4">
         <h3 className="font-display-gaming text-lg font-bold text-white flex items-center gap-2">
-          <Database className="w-4 h-4 text-accent-soft" />
+          <Database className="w-4 h-4 text-accent" />
           Data Storage & Reset
         </h3>
         <p className="text-xs text-slate-400 font-mono truncate" title={appInfo?.dataDir}>
@@ -288,7 +256,7 @@ export const Settings: React.FC = () => {
             Desktop App Installation (Chrome PWA)
           </h3>
           {isInstalled ? (
-            <p className="text-xs text-emerald-300">
+            <p className="text-xs text-[#39B98A]">
               GameAssist is already installed as a standalone application.
             </p>
           ) : canInstall ? (
