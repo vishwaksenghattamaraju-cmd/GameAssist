@@ -15,6 +15,7 @@ import re
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional
@@ -1143,6 +1144,47 @@ def _gemini_ai_answer(
             _GEMINI_INFLIGHT.pop(inflight_key, None)
 
 
+def _normalize_chat_completions_url(endpoint: str) -> str:
+    """Ensure OpenAI-compatible base URLs end with '/chat/completions' without duplicates."""
+    raw = (endpoint or "").strip()
+    if not raw:
+        return "https://api.openai.com/v1/chat/completions"
+    parsed = urllib.parse.urlsplit(raw)
+    path = parsed.path.rstrip("/")
+    if not path.endswith("/chat/completions"):
+        path = f"{path}/chat/completions" if path else "/chat/completions"
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment))
+
+
+def _extract_external_error_obj(parsed: Any) -> Optional[Dict[str, Any]]:
+    """Safely extract an error dict from OpenAI-compat dict or Google list error payloads."""
+    candidate = parsed
+    if isinstance(candidate, list):
+        candidate = candidate[0] if candidate else None
+    if not isinstance(candidate, dict):
+        return None
+    err = candidate.get("error")
+    if isinstance(err, dict):
+        return err
+    if "code" in candidate or "status" in candidate or "message" in candidate:
+        return candidate
+    return None
+
+
+def _is_external_timeout(exc: BaseException) -> bool:
+    """Detect direct or URLError-wrapped socket/read timeouts."""
+    if isinstance(exc, TimeoutError):
+        return True
+    if isinstance(exc, urllib.error.URLError):
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, TimeoutError):
+            return True
+        if reason is not None and "timed out" in str(reason).lower():
+            return True
+    msg = str(exc).lower()
+    return "timed out" in msg or "read operation timed out" in msg
+
+
 def _external_ai_answer(
     question: str,
     hw: Dict[str, Any],
@@ -1151,7 +1193,9 @@ def _external_ai_answer(
     ai_config: Dict[str, Any],
 ) -> Dict[str, Any]:
     api_key = (ai_config.get("apiKey") or "").strip()
-    endpoint = (ai_config.get("endpoint") or "https://api.openai.com/v1/chat/completions").strip()
+    endpoint = _normalize_chat_completions_url(
+        ai_config.get("endpoint") or "https://api.openai.com/v1/chat/completions"
+    )
     model = (ai_config.get("model") or "gpt-4o-mini").strip()
 
     if not api_key:
@@ -1159,6 +1203,8 @@ def _external_ai_answer(
     if not endpoint.startswith("https://"):
         raise ValueError("External AI endpoint must use HTTPS.")
 
+    host = (urllib.parse.urlsplit(endpoint).netloc or "").lower()
+    provider_label = "gemini-openai" if "generativelanguage.googleapis.com" in host else "openai-compatible"
     sys_prompt = _build_system_prompt(hw, metrics, analysis)
 
     payload = json.dumps(
@@ -1182,9 +1228,90 @@ def _external_ai_answer(
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    reply = data["choices"][0]["message"]["content"]
+    t0 = time.monotonic()
+    timeout_s = 15
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            http_status = getattr(resp, "status", 200) or 200
+            raw_body = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        duration_ms = int((time.monotonic() - t0) * 1000)
+        logger.warning(
+            "External AI failed | provider=%s model=%s status=%d error_category=http_error duration_ms=%d",
+            provider_label,
+            model,
+            exc.code,
+            duration_ms,
+        )
+        raise
+    except Exception as exc:
+        duration_ms = int((time.monotonic() - t0) * 1000)
+        is_to = _is_external_timeout(exc)
+        logger.warning(
+            "External AI failed | provider=%s model=%s status=%s error_category=%s duration_ms=%d",
+            provider_label,
+            model,
+            "timeout" if is_to else "error",
+            "timeout" if is_to else type(exc).__name__,
+            duration_ms,
+        )
+        raise
+
+    duration_ms = int((time.monotonic() - t0) * 1000)
+    try:
+        data = json.loads(raw_body)
+    except (ValueError, TypeError) as exc:
+        logger.warning(
+            "External AI failed | provider=%s model=%s status=%d error_category=malformed_json duration_ms=%d",
+            provider_label,
+            model,
+            http_status,
+            duration_ms,
+        )
+        raise ValueError("External AI returned a malformed JSON response.") from exc
+
+    if not isinstance(data, dict):
+        logger.warning(
+            "External AI failed | provider=%s model=%s status=%d error_category=malformed_response duration_ms=%d",
+            provider_label,
+            model,
+            http_status,
+            duration_ms,
+        )
+        raise ValueError("External AI returned an unexpected response structure.")
+
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        logger.warning(
+            "External AI failed | provider=%s model=%s status=%d error_category=missing_choices duration_ms=%d",
+            provider_label,
+            model,
+            http_status,
+            duration_ms,
+        )
+        raise ValueError("External AI response did not include any choices.")
+
+    first = choices[0]
+    message = first.get("message") if isinstance(first, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    reply = content.strip() if isinstance(content, str) else ""
+    if not reply:
+        logger.warning(
+            "External AI failed | provider=%s model=%s status=%d error_category=empty_content duration_ms=%d",
+            provider_label,
+            model,
+            http_status,
+            duration_ms,
+        )
+        raise ValueError("External AI returned an empty response.")
+
+    logger.info(
+        "External AI ok | provider=%s model=%s status=%d duration_ms=%d",
+        provider_label,
+        model,
+        http_status,
+        duration_ms,
+    )
     return {"mode": "external", "provider": "openai", "model": model, "reply": reply}
 
 
@@ -1195,13 +1322,19 @@ def _format_external_ai_error(exc: Exception) -> str:
         try:
             raw = exc.read().decode("utf-8", errors="ignore")
             parsed = json.loads(raw)
-            err_obj = parsed.get("error") if isinstance(parsed, dict) else None
-            if isinstance(err_obj, dict):
-                err_code = str(err_obj.get("code") or err_obj.get("type") or "")
-                if err_code == "insufficient_quota":
+            err_obj = _extract_external_error_obj(parsed)
+            if err_obj is not None:
+                err_code = str(err_obj.get("code") or err_obj.get("type") or "").lower()
+                err_status = str(err_obj.get("status") or "").upper()
+                err_msg = str(err_obj.get("message") or "").lower()
+                if err_code == "insufficient_quota" or "insufficient_quota" in err_msg:
                     detail = "quota exceeded"
+                elif code == 503 or err_status == "UNAVAILABLE" or "high demand" in err_msg:
+                    detail = "model is temporarily overloaded — please retry shortly or try a lighter model (e.g., gemini-3.5-flash-lite)"
                 elif code == 401:
                     detail = "invalid or unauthorized API key"
+                elif code == 403:
+                    detail = "access forbidden for this key or model"
                 elif code == 429:
                     detail = "rate limit or quota exceeded"
                 elif code == 404:
@@ -1214,8 +1347,17 @@ def _format_external_ai_error(exc: Exception) -> str:
                 403: "access forbidden",
                 404: "model or endpoint not found",
                 429: "rate limit or quota exceeded",
+                503: "model is temporarily overloaded — please retry shortly or try a lighter model (e.g., gemini-3.5-flash-lite)",
             }.get(code, exc.reason or "request failed")
         return f"HTTP {code}: {detail}"
+    if _is_external_timeout(exc):
+        return (
+            "request timed out after 15s — retry shortly or switch to a lighter model "
+            "(e.g., gemini-3.5-flash-lite)"
+        )
+    if isinstance(exc, urllib.error.URLError):
+        reason = getattr(exc, "reason", None)
+        return f"network error connecting to external AI ({type(reason).__name__ if reason else 'URLError'})"
     return str(exc)
 
 

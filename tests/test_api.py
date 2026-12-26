@@ -931,3 +931,188 @@ class TestWebApiEndpoints:
         assert results[0]["reply"] == "Shared deduplicated answer."
         assert results[1]["reply"] == "Shared deduplicated answer."
         assistant_mod._reset_gemini_state()
+
+    def test_external_ai_appends_chat_completions_without_duplicates(self, monkeypatch):
+        """Regression: base URL like .../v1beta/openai/ must become .../v1beta/openai/chat/completions."""
+        import io
+        import json
+        import urllib.request
+        import backend.assistant as assistant_mod
+
+        norm = assistant_mod._normalize_chat_completions_url
+        assert (
+            norm("https://generativelanguage.googleapis.com/v1beta/openai/")
+            == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        )
+        assert (
+            norm("https://generativelanguage.googleapis.com/v1beta/openai")
+            == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        )
+        assert (
+            norm("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+            == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        )
+        assert (
+            norm("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions/")
+            == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        )
+        assert (
+            norm("https://api.openai.com/v1/chat/completions")
+            == "https://api.openai.com/v1/chat/completions"
+        )
+        assert (
+            norm("https://example.com/v1/?api-version=2025-01-01")
+            == "https://example.com/v1/chat/completions?api-version=2025-01-01"
+        )
+
+        captured = {}
+
+        class _FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def _fake_urlopen(req, timeout=15):
+            captured["url"] = req.full_url
+            captured["body"] = json.loads(req.data.decode("utf-8"))
+            captured["timeout"] = timeout
+            return _FakeResp(
+                json.dumps({"choices": [{"message": {"content": "OK from OpenAI-compat endpoint."}}]}).encode("utf-8")
+            )
+
+        monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+        res = assistant_mod._external_ai_answer(
+            question="Can my PC run GTA V?",
+            hw={"cpu": {"name": "i5-12400F", "tier": {"score": 64}}, "primaryGpu": {"name": "RTX 3060", "tier": {"score": 68}}, "memory": {"totalGB": 16}, "os": {"name": "Windows 11"}},
+            metrics={"cpu": {}, "gpu": {}, "memory": {"totalBytes": 16 * 1024 ** 3}, "storage": {}},
+            analysis={"score": 90, "healthLabel": "Great"},
+            ai_config={
+                "enabled": True,
+                "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/",
+                "model": "gemini-3.8-flash",
+                "apiKey": "AIza-DUMMY-NOT-REAL",
+            },
+        )
+        assert captured["url"] == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        assert captured["body"]["model"] == "gemini-3.8-flash"
+        assert res["mode"] == "external"
+        assert res["model"] == "gemini-3.8-flash"
+        assert res["reply"] == "OK from OpenAI-compat endpoint."
+
+    def test_external_ai_error_handling_malformed_empty_and_sanitized_logs(self, monkeypatch, caplog):
+        """Regression: handle HTTP 503 (dict/list), timeouts, malformed JSON, empty choices/content, and never log secrets."""
+        import io
+        import json
+        import logging
+        import urllib.error
+        import urllib.request
+        import backend.assistant as assistant_mod
+
+        secret_key = "AIza-TOP-SECRET-KEY-NEVER-LOG"
+        user_prompt = "SECRET_USER_PROMPT_SHOULD_NOT_BE_LOGGED"
+        hw = {"cpu": {"name": "i5-12400F", "tier": {"score": 64}}, "primaryGpu": {"name": "RTX 3060", "tier": {"score": 68}}, "memory": {"totalGB": 16}, "os": {"name": "Windows 11"}}
+        metrics = {"cpu": {}, "gpu": {}, "memory": {"totalBytes": 16 * 1024 ** 3}, "storage": {}}
+        analysis = {"score": 90, "healthLabel": "Great"}
+        ai_cfg = {
+            "enabled": True,
+            "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/",
+            "model": "gemini-3.5-flash-lite",
+            "apiKey": secret_key,
+        }
+
+        # 1. HTTP 503 with dict JSON error
+        err_503_dict = urllib.error.HTTPError(
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            503,
+            "Service Unavailable",
+            {},
+            io.BytesIO(json.dumps({"error": {"code": 503, "status": "UNAVAILABLE", "message": "This model is currently experiencing high demand."}}).encode()),
+        )
+        msg_503_dict = assistant_mod._format_external_ai_error(err_503_dict)
+        assert "HTTP 503" in msg_503_dict
+        assert "temporarily overloaded" in msg_503_dict.lower()
+        assert "gemini-3.5-flash-lite" in msg_503_dict
+
+        # 2. HTTP 503 with Google list JSON error: [{"error": {...}}]
+        err_503_list = urllib.error.HTTPError(
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            503,
+            "Service Unavailable",
+            {},
+            io.BytesIO(json.dumps([{"error": {"code": 503, "status": "UNAVAILABLE", "message": "High demand"}}]).encode()),
+        )
+        msg_503_list = assistant_mod._format_external_ai_error(err_503_list)
+        assert "HTTP 503" in msg_503_list
+        assert "temporarily overloaded" in msg_503_list.lower()
+
+        # 3. Malformed non-JSON HTTP 503 body still formats cleanly
+        err_503_html = urllib.error.HTTPError(
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            503,
+            "Service Unavailable",
+            {},
+            io.BytesIO(b"<html>503 overloaded</html>"),
+        )
+        assert "temporarily overloaded" in assistant_mod._format_external_ai_error(err_503_html).lower()
+
+        # 4. Direct TimeoutError and URLError-wrapped TimeoutError
+        msg_to = assistant_mod._format_external_ai_error(TimeoutError("The read operation timed out"))
+        assert "timed out" in msg_to.lower()
+        assert "gemini-3.5-flash-lite" in msg_to
+        msg_url_to = assistant_mod._format_external_ai_error(urllib.error.URLError(TimeoutError("timed out")))
+        assert "timed out" in msg_url_to.lower()
+
+        class _FakeResp(io.BytesIO):
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        # 5. Malformed JSON, missing choices, empty choices, missing message, null/blank content -> offline fallback cleanly!
+        bad_bodies = [
+            b"not-valid-json{{{",
+            json.dumps(["unexpected-list"]).encode(),
+            json.dumps({}).encode(),
+            json.dumps({"choices": []}).encode(),
+            json.dumps({"choices": [{}]}).encode(),
+            json.dumps({"choices": [{"message": {"content": None}}]}).encode(),
+            json.dumps({"choices": [{"message": {"content": "   "}}]}).encode(),
+        ]
+        with caplog.at_level(logging.INFO, logger="gameassist.assistant"):
+            for raw in bad_bodies:
+                monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=15, _b=raw: _FakeResp(_b))
+                out = assistant_mod.ask_assistant(user_prompt, hw, metrics, [], analysis, ai_config=ai_cfg)
+                assert out["mode"] == "local"
+                assert "external ai unavailable" in out["warning"].lower()
+                assert "answered offline" in out["warning"].lower()
+
+            # 6. Successful response logs sanitized provider/model/status/duration_ms without secrets or prompt
+            ok_body = json.dumps({"choices": [{"message": {"content": "All good."}}]}).encode()
+            monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=15: _FakeResp(ok_body))
+            ok_out = assistant_mod.ask_assistant(user_prompt, hw, metrics, [], analysis, ai_config=ai_cfg)
+            assert ok_out["mode"] == "external"
+            assert ok_out["reply"] == "All good."
+
+            # 7. Timeout fallback through ask_assistant
+            def _raise_timeout(req, timeout=15):
+                raise TimeoutError("The read operation timed out")
+
+            monkeypatch.setattr(urllib.request, "urlopen", _raise_timeout)
+            to_out = assistant_mod.ask_assistant(user_prompt, hw, metrics, [], analysis, ai_config=ai_cfg)
+            assert to_out["mode"] == "local"
+            assert "timed out" in to_out["warning"].lower()
+
+        assert "provider=gemini-openai" in caplog.text
+        assert "model=gemini-3.5-flash-lite" in caplog.text
+        assert "status=200" in caplog.text
+        assert "status=timeout" in caplog.text
+        assert "duration_ms=" in caplog.text
+        assert secret_key not in caplog.text
+        assert "Bearer" not in caplog.text
+        assert "Authorization" not in caplog.text
+        assert user_prompt not in caplog.text
