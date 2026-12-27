@@ -116,14 +116,20 @@ GameAssist uses a **Metallic Night** visual theme, featuring a dark interface, c
 
 ## 📸 Screenshots
 
-Add screenshots of the following pages:
-- Dashboard
-- Performance Monitor
-- Hardware Details
-- Game Compatibility
-- Game Library
-- Gaming Assistant
-- Settings
+### Dashboard
+![GameAssist Dashboard](screenshots/dashboard.png)
+
+### Performance Monitor
+![Performance Monitor](screenshots/performance.png)
+
+### Game Library
+![Game Library](screenshots/game-library.png)
+
+### Gaming Assistant
+![Gaming Assistant](screenshots/gaming-assistant.png)
+
+### Hardware Details
+![Hardware Details](screenshots/hardware-details.png)
 
 ## 🔗 Project Links
 
